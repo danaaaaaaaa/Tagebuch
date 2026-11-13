@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Tagebuch">
+<meta name="theme-color" content="#f6f5f1">
+<title>Tagebuch</title>
+
+<style>
+/* =====================================================================
+   Design-Variablen (hell / dunkel automatisch)
+   ===================================================================== */
+:root {
+  --bg: #f6f5f1;
+  --card: #ffffff;
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #e4e2da;
+  --accent: #3b6fd4;
+  --none: #d9dce3;      /* Tag ohne Eintrag */
+  --partial: #9aa3b2;   /* Eintrag ohne Stimmung */
+  /* Stimmungsfarben 1 (sehr schlecht) bis 5 (sehr gut) */
+  --m1: #e5534b;
+  --m2: #f08c3a;
+  --m3: #f2d046;
+  --m4: #8fcf6a;
+  --m5: #3fae5a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111214;
+    --card: #1c1d20;
+    --text: #f2f2f4;
+    --muted: #9a9aa2;
+    --line: #2c2d31;
+    --accent: #6b9bff;
+    --none: #34363c;
+    --partial: #6b7280;
+  }
+}
+
+/* =====================================================================
+   Basis
+   ===================================================================== */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+[hidden] { display: none !important; }
+#app {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 12px) 12px calc(84px + env(safe-area-inset-bottom));
+}
+h1 { font-size: 24px; margin: 4px 2px 12px; }
+h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted); margin: 0 0 10px; font-weight: 600;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+.card {
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 14px; padding: 14px; margin-bottom: 12px;
+}
+.hint { color: var(--muted); font-size: 14px; }
+.s { color: var(--muted); font-size: 13px; }
+
+/* Formularfelder (16px verhindert Zoomen auf dem iPhone) */
+input[type=text], input[type=search], input[type=date], select, textarea {
+  width: 100%; font: inherit; font-size: 16px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--text);
+}
+textarea { min-height: 150px; resize: vertical; }
+
+/* Buttons */
+.btn {
+  background: var(--accent); color: #fff; border: 0; border-radius: 10px;
+  padding: 11px 16px; font-weight: 600;
+}
+.btn.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+.btn.danger { background: #d64545; }
+.btn.block { display: block; width: 100%; margin-bottom: 8px; }
+
+/* Tab-Leiste unten */
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex;
+  background: var(--card); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabbar button {
+  flex: 1; background: none; border: 0; padding: 8px 0 6px; font-size: 11px;
+  color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px;
+}
+.tabbar .ico { font-size: 20px; }
+.tabbar button.active { color: var(--accent); font-weight: 600; }
+
+/* =====================================================================
+   Tagesansicht
+   ===================================================================== */
+.datenav { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.datenav input { flex: 1; text-align: center; font-weight: 600; }
+.iconbtn {
+  width: 46px; height: 44px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); font-size: 22px; flex: none;
+}
+.weekday { font-size: 20px; font-weight: 700; margin: 8px 2px 12px; }
+
+.moods { display: flex; gap: 6px; }
+.mood {
+  flex: 1; border: 2px solid transparent; border-radius: 12px; padding: 8px 2px;
+  background: var(--bg); display: flex; flex-direction: column; align-items: center;
+  gap: 2px; font-size: 11px; line-height: 1.15; color: var(--muted); text-align: center;
+}
+.mood .e { font-size: 26px; }
+.mood.sel {
+  border-color: var(--c); color: var(--text); font-weight: 600;
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+}
+
+.eventrow {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 0; border-bottom: 1px solid var(--line);
+}
+.x { background: none; border: 0; color: var(--muted); font-size: 24px; padding: 0 8px; }
+.addrow { display: flex; gap: 8px; margin-top: 10px; }
+.addrow .btn { flex: none; min-width: 48px; font-size: 20px; padding: 6px 14px; }
+.suggest { margin-top: 12px; }
+.suggest .hint { margin-bottom: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  border: 1px solid var(--line); background: var(--bg); border-radius: 999px;
+  padding: 6px 12px; font-size: 15px;
+}
+.chip .n { color: var(--muted); font-size: 12px; margin-left: 5px; }
+
+.recall {
+  display: block; width: 100%; text-align: left; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+}
+.recall .when { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+.dot {
+  display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--none); vertical-align: -1px; margin-right: 6px;
+}
+
+/* =====================================================================
+   Verlauf
+   ===================================================================== */
+.row {
+  display: flex; gap: 12px; width: 100%; text-align: left; background: none;
+  border: 0; border-bottom: 1px solid var(--line); padding: 10px 0;
+}
+.row:last-child { border-bottom: 0; }
+.rd { width: 34px; text-align: center; flex: none; }
+.rdn { font-size: 18px; font-weight: 700; line-height: 1.1; }
+.rdw { font-size: 11px; color: var(--muted); }
+.rb { flex: 1; min-width: 0; }
+
+/* =====================================================================
+   Kacheln (Jahresübersicht)
+   ===================================================================== */
+.legend { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 13px; }
+.ygrid { display: grid; grid-template-columns: 20px repeat(12, 1fr); gap: 2px; }
+.ygrid .hd { font-size: 9px; color: var(--muted); text-align: center; }
+.ygrid .dl {
+  font-size: 9px; color: var(--muted); display: flex; align-items: center;
+  justify-content: flex-end; padding-right: 3px;
+}
+.tile {
+  aspect-ratio: 1; border-radius: 4px; border: 0; padding: 0;
+  background: var(--none); opacity: .35;
+}
+.tile.future { opacity: .15; }
+.tile.has { opacity: 1; }
+.tile.today { outline: 2px solid var(--text); outline-offset: 1px; opacity: 1; }
+
+/* =====================================================================
+   Statistik
+   ===================================================================== */
+.bar { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 5px 0; }
+.bar .lbl { width: 28px; text-align: center; font-size: 18px; }
+.bar .track { flex: 1; background: var(--bg); border-radius: 6px; height: 14px; overflow: hidden; }
+.bar .fill { height: 100%; border-radius: 6px; }
+.bar .val { width: 28px; text-align: right; color: var(--muted); }
+.statrow { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.statrow:last-child { border-bottom: 0; }
+.statrow .top {
+  display: flex; justify-content: space-between; align-items: center; width: 100%;
+  background: none; border: 0; text-align: left; padding: 0; gap: 10px;
+}
+.statrow .t { font-weight: 600; }
+.statrow .cnt { font-size: 18px; font-weight: 700; color: var(--accent); }
+.detail { margin-top: 10px; font-size: 14px; }
+.mbars { display: flex; align-items: flex-end; gap: 4px; height: 82px; margin: 12px 0 6px; }
+.mbars .col {
+  flex: 1; min-width: 0; display: flex; flex-direction: column;
+  justify-content: flex-end; align-items: center; font-size: 10px; color: var(--muted);
+}
+.mbars .col i {
+  display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0;
+}
+.datelist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.datelist .chip { font-size: 13px; padding: 4px 10px; }
+</style>
+</head>
+
+<body>
+<div id="app"><main id="view"></main></div>
+<nav class="tabbar" id="tabbar" aria-label="Hauptnavigation"></nav>
+
+<script>
+'use strict';
+
+/* =====================================================================
+   TAGEBUCH-APP
+   Aufbau:
+     1. Konstanten & Hilfsfunktionen
+     2. DateUtil      – Datumsfunktionen
+     3. Repository    – Speichern/Laden (localStorage)
+     4. DiaryStore    – Einträge verwalten (Stimmung, Ereignisse, Notiz)
+     5. Statistics    – Auswertungen (Ereignisse, Stimmung)
+     6. Exporter      – CSV-/JSON-Export
+     7. Views         – DayView, ListView, TilesView, StatsView, MoreView
+     8. App           – Navigation & Start
+   Datenmodell (pro Tag, Schlüssel "JJJJ-MM-TT"):
+     { mood: 1..5 | null, events: ["Friseur", ...], note: "Text" }
+   ===================================================================== */
+
+/* ---------- 1. Konstanten & Hilfsfunktionen ---------- */
+
+const MOODS = [
+  { value: 1, label: 'Sehr schlecht', emoji: '😞' },
+  { value: 2, label: 'Schlecht',      emoji: '😕' },
+  { value: 3, label: 'Neutral',       emoji: '😐' },
+  { value: 4, label: 'Gut',           emoji: '🙂' },
+  { value: 5, label: 'Sehr gut',      emoji: '😄' },
+];
+const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const MONTHS_SHORT = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+const WEEKDAYS = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
+const WEEKDAYS_SHORT = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+
+/** CSS-Farbe zu einer Stimmung (oder neutral, wenn keine gewählt) */
+const moodColor = m => (m ? `var(--m${m})` : 'var(--none)');
+/** Zahl mit einer Nachkommastelle im deutschen Format (z. B. 1,0) */
+const fmt1 = n => n.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** Normalisierter Vergleichsschlüssel für Ereignisnamen (Groß-/Kleinschreibung egal) */
+const norm = s => s.trim().toLowerCase();
+/** Text kürzen */
+const truncate = (s, n) => (s.length > n ? s.slice(0, n).trimEnd() + '…' : s);
+
+/**
+ * Kleiner DOM-Helfer: h('div', {class:'x', onclick: fn}, child1, child2 ...)
+ * Verwendet textContent statt innerHTML -> keine Probleme mit Sonderzeichen.
+ */
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+/* ---------- 2. DateUtil ---------- */
+
+class DateUtil {
+  static pad(n) { return String(n).padStart(2, '0'); }
+  /** Date -> "JJJJ-MM-TT" */
+  static toKey(d) { return `${d.getFullYear()}-${DateUtil.pad(d.getMonth() + 1)}-${DateUtil.pad(d.getDate())}`; }
+  /** "JJJJ-MM-TT" -> Date (lokale Zeit) */
+  static fromKey(key) { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); }
+  static today() { return DateUtil.toKey(new Date()); }
+  static addDays(key, n) { const d = DateUtil.fromKey(key); d.setDate(d.getDate() + n); return DateUtil.toKey(d); }
+  /** Monate addieren; endet der Zielmonat früher (z. B. 31. -> 28.), wird auf den letzten Tag gekürzt */
+  static addMonths(key, n) {
+    const d = DateUtil.fromKey(key);
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + n);
+    d.setDate(Math.min(day, DateUtil.daysInMonth(d.getFullYear(), d.getMonth() + 1)));
+    return DateUtil.toKey(d);
+  }
+  static diffDays(a, b) { return Math.round((DateUtil.fromKey(b) - DateUtil.fromKey(a)) / 86400000); }
+  static daysInMonth(year, month) { return new Date(year, month, 0).getDate(); } // month: 1..12
+  static weekday(key) { return WEEKDAYS[DateUtil.fromKey(key).getDay()]; }
+  static weekdayShort(key) { return WEEKDAYS_SHORT[DateUtil.fromKey(key).getDay()]; }
+  static day(key) { return String(Number(key.slice(8, 10))); }
+  /** "13.11.2026" */
+  static short(key) { return `${key.slice(8, 10)}.${key.slice(5, 7)}.${key.slice(0, 4)}`; }
+  /** "Freitag, 13. November 2026" */
+  static long(key) {
+    const d = DateUtil.fromKey(key);
+    return `${WEEKDAYS[d.getDay()]}, ${d.getDate()}. ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  }
+}
+
+/* ---------- 3. Repository (Speicherung im Browser) ---------- */
+
+class Repository {
+  constructor(storageKey = 'tagebuch.v1') { this.storageKey = storageKey; }
+  load() {
+    try {
+      const raw = localStorage.getItem(this.storageKey);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) { return {}; }
+  }
+  save(data) {
+    try { localStorage.setItem(this.storageKey, JSON.stringify(data)); return true; }
+    catch (e) { return false; }
+  }
+}
+
+/* ---------- 4. DiaryStore (Einträge verwalten) ---------- */
+
+class DiaryStore {
+  constructor(repository) {
+    this.repo = repository;
+    this.entries = repository.load();
+    this._catalog = null; // Cache der bekannten Ereignisse
+  }
+
+  /** Eintrag eines Tages (leere Vorlage, falls keiner existiert) */
+  get(key) {
+    return this.entries[key] || { mood: null, events: [], note: '' };
+  }
+  has(key) { return Object.prototype.hasOwnProperty.call(this.entries, key); }
+  /** Alle Tage mit Eintrag, aufsteigend sortiert */
+  keys() { return Object.keys(this.entries).sort(); }
+
+  /** Eintrag ändern; leere Einträge werden entfernt */
+  update(key, patch) {
+    const e = { ...this.get(key), ...patch };
+    if (e.mood == null && e.events.length === 0 && !e.note.trim()) delete this.entries[key];
+    else this.entries[key] = e;
+    this._catalog = null;
+    this.repo.save(this.entries);
+  }
+
+  toggleMood(key, value) {
+    this.update(key, { mood: this.get(key).mood === value ? null : value });
+  }
+  setNote(key, text) { this.update(key, { note: text }); }
+
+  /** Ereignis hinzufügen; vorhandene Schreibweise wird übernommen, damit Statistiken sauber zählen */
+  addEvent(key, title) {
+    title = title.trim().replace(/\s+/g, ' ');
+    if (!title) return false;
+    const known = this.eventCatalog().find(e => e.norm === norm(title));
+    if (known) title = known.title;
+    const entry = this.get(key);
+    if (entry.events.some(t => norm(t) === norm(title))) return false;
+    this.update(key, { events: [...entry.events, title] });
+    return true;
+  }
+  removeEvent(key, title) {
+    this.update(key, { events: this.get(key).events.filter(t => t !== title) });
+  }
+
+  /** Alle bisher verwendeten Ereignisse mit Häufigkeit, sortiert nach Häufigkeit und Aktualität */
+  eventCatalog() {
+    if (this._catalog) return this._catalog;
+    const map = new Map();
+    for (const key of this.keys()) {
+      for (const title of this.entries[key].events) {
+        const n = norm(title);
+        const item = map.get(n) || { norm: n, title, count: 0, last: key };
+        item.title = title; item.count++; item.last = key;
+        map.set(n, item);
+      }
+    }
+    this._catalog = [...map.values()].sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : -1));
+    return this._catalog;
+  }
+
+  /** Vorschläge für die Eingabe: bekannte Ereignisse, gefiltert nach Text, ohne die schon am Tag eingetragenen */
+  suggestions(key, query, limit = 12) {
+    const q = norm(query || '');
+    const onDay = new Set(this.get(key).events.map(norm));
+    return this.eventCatalog()
+      .filter(e => !onDay.has(e.norm) && (!q || e.norm.includes(q)))
+      .slice(0, limit);
+  }
+
+  /** Backup einspielen (bestehende Tage werden überschrieben); gibt Anzahl importierter Tage zurück */
+  importData(data) {
+    const src = data && data.entries ? data.entries : data;
+    let count = 0;
+    for (const [key, v] of Object.entries(src || {})) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || typeof v !== 'object' || !v) continue;
+      const mood = Number.isInteger(v.mood) && v.mood >= 1 && v.mood <= 5 ? v.mood : null;
+      const events = Array.isArray(v.events) ? v.events.filter(t => typeof t === 'string' && t.trim()) : [];
+      const note = typeof v.note === 'string' ? v.note : '';
+      if (mood == null && !events.length && !note.trim()) continue;
+      this.entries[key] = { mood, events, note };
+      count++;
+    }
+    this._catalog = null;
+    this.repo.save(this.entries);
+    return count;
+  }
+
+  clearAll() { this.entries = {}; this._catalog = null; this.repo.save(this.entries); }
+}
+
+/* ---------- 5. Statistics ---------- */
+
+class Statistics {
+  constructor(store) { this.store = store; }
+
+  /** Jahre mit Einträgen (nur bis heute), absteigend */
+  years() {
+    const thisYear = Number(DateUtil.today().slice(0, 4));
+    const set = new Set(this.store.keys().map(k => Number(k.slice(0, 4))).filter(y => y <= thisYear));
+    return [...set].sort((a, b) => b - a);
+  }
+
+  /** Zeitraum für Durchschnitte: ganzes Jahr bzw. bei laufendem Jahr bis heute; "all" = ab erstem Eintrag */
+  period(year) {
+    const today = DateUtil.today();
+    if (year === 'all') {
+      const keys = this.store.keys();
+      return { start: keys.length ? keys[0] : today, end: today };
+    }
+    const yearEnd = `${year}-12-31`;
+    return { start: `${year}-01-01`, end: yearEnd < today ? yearEnd : today };
+  }
+
+  /** Auswertung je Ereignis (nur bereits stattgefundene Tage) */
+  eventStats(year) {
+    const { start, end } = this.period(year);
+    const map = new Map();
+    for (const key of this.store.keys()) {
+      if (key < start || key > end) continue;
+      for (const title of this.store.get(key).events) {
+        const n = norm(title);
+        if (!map.has(n)) map.set(n, { norm: n, title, dates: [] });
+        const item = map.get(n);
+        item.title = title;
+        item.dates.push(key);
+      }
+    }
+    const months = Math.max(1, (DateUtil.diffDays(start, end) + 1) / 30.4375);
+    const today = DateUtil.today();
+    return [...map.values()].map(e => {
+      e.count = e.dates.length;
+      e.first = e.dates[0];
+      e.last = e.dates[e.count - 1];
+      e.perMonth = e.count / months;
+      e.avgInterval = e.count > 1 ? DateUtil.diffDays(e.first, e.last) / (e.count - 1) : null;
+      e.daysSince = DateUtil.diffDays(e.last, today);
+      return e;
+    }).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, 'de'));
+  }
+
+  /** Stimmungsverteilung im Zeitraum */
+  moodStats(year) {
+    const { start, end } = this.period(year);
+    const counts = [0, 0, 0, 0, 0];
+    let sum = 0, total = 0;
+    for (const key of this.store.keys()) {
+      if (key < start || key > end) continue;
+      const m = this.store.get(key).mood;
+      if (m) { counts[m - 1]++; sum += m; total++; }
+    }
+    return { counts, total, avg: total ? sum / total : null };
+  }
+}
+
+/* ---------- 6. Exporter ---------- */
+
+class Exporter {
+  /** CSV-Zelle maskieren */
+  static esc(v) {
+    const s = String(v ?? '');
+    return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+  /** Zeilen -> CSV (Semikolon + BOM, damit deutsches Excel Umlaute und Spalten richtig öffnet) */
+  static toCsv(rows) {
+    return '\uFEFF' + rows.map(r => r.map(Exporter.esc).join(';')).join('\r\n');
+  }
+
+  /** Eine Zeile pro Tag */
+  static daysCsv(store) {
+    const rows = [['Datum', 'Wochentag', 'Stimmung (1-5)', 'Stimmung', 'Ereignisse', 'Notiz']];
+    for (const key of store.keys()) {
+      const e = store.get(key);
+      const mood = MOODS.find(m => m.value === e.mood);
+      rows.push([DateUtil.short(key), DateUtil.weekday(key), e.mood ?? '', mood ? mood.label : '', e.events.join(' | '), e.note]);
+    }
+    return Exporter.toCsv(rows);
+  }
+
+  /** Eine Zeile pro Ereignis (ideal für Auswertungen in Excel) */
+  static eventsCsv(store) {
+    const rows = [['Datum', 'Wochentag', 'Ereignis', 'Stimmung (1-5)']];
+    for (const key of store.keys()) {
+      const e = store.get(key);
+      for (const title of e.events) rows.push([DateUtil.short(key), DateUtil.weekday(key), title, e.mood ?? '']);
+    }
+    return Exporter.toCsv(rows);
+  }
+
+  static backupJson(store) {
+    return JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), entries: store.entries }, null, 2);
+  }
+
+  /**
+   * Datei ausliefern: auf dem iPhone über das Teilen-Menü (z. B. "In Dateien sichern"),
+   * sonst als normaler Download.
+   */
+  static async deliver(filename, text, mime) {
+    const blob = new Blob([text], { type: `${mime};charset=utf-8` });
+    try {
+      const file = new File([blob], filename, { type: mime });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return; // Teilen abgebrochen
+    }
+    const url = URL.createObjectURL(blob);
+    const a = h('a', { href: url, download: filename });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+}
+
+/* ---------- 7. Views ---------- */
+
+/** Tagesansicht: Datum, Stimmung, Ereignisse (mit Vorauswahl), Notiz, Rückblick */
+class DayView {
+  constructor(app) { this.app = app; }
+  get store() { return this.app.store; }
+  get key() { return this.app.currentDate; }
+
+  render(container) {
+    const key = this.key;
+
+    // --- Datumsnavigation ---
+    const dateInput = h('input', {
+      type: 'date', value: key,
+      onchange: e => { if (e.target.value) this.goTo(e.target.value); },
+    });
+    const nav = h('div', { class: 'datenav' },
+      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Vorheriger Tag', onclick: () => this.goTo(DateUtil.addDays(key, -1)) }, '‹'),
+      dateInput,
+      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Nächster Tag', onclick: () => this.goTo(DateUtil.addDays(key, 1)) }, '›'),
+    );
+    const weekday = h('div', { class: 'weekday' }, DateUtil.long(key));
+    const todayBtn = key !== DateUtil.today()
+      ? h('button', { class: 'btn secondary block', type: 'button', onclick: () => this.goTo(DateUtil.today()) }, 'Zu heute springen')
+      : null;
+
+    // --- Stimmung ---
+    this.moodBox = h('div', { class: 'moods' });
+    const moodCard = h('div', { class: 'card' }, h('h2', {}, 'Stimmung des Tages'), this.moodBox);
+
+    // --- Ereignisse ---
+    this.eventList = h('div');
+    this.input = h('input', {
+      type: 'text', placeholder: 'Ereignis / Termin hinzufügen …',
+      enterkeyhint: 'done', autocomplete: 'off', autocapitalize: 'sentences',
+    });
+    this.input.addEventListener('input', () => this.refreshSuggestions());
+    this.chipBox = h('div', { class: 'chips' });
+    this.chipWrap = h('div', { class: 'suggest' },
+      h('div', { class: 'hint' }, 'Schon mal eingetragen – antippen zum Hinzufügen:'),
+      this.chipBox);
+    const form = h('form', { class: 'addrow', onsubmit: e => { e.preventDefault(); this.addEvent(this.input.value); } },
+      this.input, h('button', { class: 'btn', type: 'submit', 'aria-label': 'Hinzufügen' }, '+'));
+    const eventCard = h('div', { class: 'card' }, h('h2', {}, 'Ereignisse & Termine'), this.eventList, form, this.chipWrap);
+
+    // --- Notiz ---
+    const note = h('textarea', { placeholder: 'Was ist passiert? Gedanken, Notizen …' });
+    note.value = this.store.get(key).note;
+    note.addEventListener('input', () => this.store.setNote(key, note.value));
+    const noteCard = h('div', { class: 'card' }, h('h2', {}, 'Notiz'), note);
+
+    container.append(nav, weekday, todayBtn, moodCard, eventCard, noteCard, this.buildRecall());
+    this.refreshMood();
+    this.refreshEvents();
+  }
+
+  goTo(key) {
+    this.app.currentDate = key;
+    this.app.render();
+    window.scrollTo(0, 0);
+  }
+
+  /** Stimmungs-Buttons (neu zeichnen, ohne die Seite neu aufzubauen) */
+  refreshMood() {
+    const current = this.store.get(this.key).mood;
+    this.moodBox.replaceChildren(...MOODS.map(m => h('button', {
+      type: 'button',
+      class: 'mood' + (current === m.value ? ' sel' : ''),
+      style: `--c:${moodColor(m.value)}`,
+      'aria-pressed': String(current === m.value),
+      onclick: () => { this.store.toggleMood(this.key, m.value); this.refreshMood(); },
+    }, h('span', { class: 'e' }, m.emoji), m.label)));
+  }
+
+  /** Liste der Ereignisse dieses Tages */
+  refreshEvents() {
+    const events = this.store.get(this.key).events;
+    this.eventList.replaceChildren(...events.map(t => h('div', { class: 'eventrow' },
+      h('span', {}, t),
+      h('button', {
+        class: 'x', type: 'button', 'aria-label': `${t} entfernen`,
+        onclick: () => { this.store.removeEvent(this.key, t); this.refreshEvents(); },
+      }, '×'))));
+    if (!events.length) this.eventList.append(h('div', { class: 'hint' }, 'Noch keine Ereignisse an diesem Tag.'));
+    this.refreshSuggestions();
+  }
+
+  /** Interaktive Vorauswahl bereits eingetragener Ereignisse (filtert beim Tippen) */
+  refreshSuggestions() {
+    const list = this.store.suggestions(this.key, this.input.value);
+    this.chipWrap.hidden = list.length === 0;
+    this.chipBox.replaceChildren(...list.map(s => h('button', {
+      type: 'button', class: 'chip', onclick: () => this.addEvent(s.title),
+    }, s.title, h('span', { class: 'n' }, `${s.count}×`))));
+  }
+
+  addEvent(title) {
+    this.store.addEvent(this.key, title);
+    this.input.value = '';
+    this.refreshEvents();
+  }
+
+  /** Rückblick: gleicher Tag vor 1 Monat und vor 1, 2, 3 … Jahren */
+  buildRecall() {
+    const key = this.key;
+    const items = [];
+    const add = (label, k) => { if (this.store.has(k)) items.push({ label, k }); };
+
+    add('Vor 1 Monat', DateUtil.addMonths(key, -1));
+    const firstKey = this.store.keys()[0] || key;
+    const maxYears = Number(key.slice(0, 4)) - Number(firstKey.slice(0, 4));
+    for (let y = 1; y <= maxYears; y++) add(`Vor ${y} ${y === 1 ? 'Jahr' : 'Jahren'}`, DateUtil.addMonths(key, -12 * y));
+
+    const card = h('div', { class: 'card' }, h('h2', {}, 'An diesem Tag früher'));
+    if (!items.length) {
+      card.append(h('div', { class: 'hint' }, 'Zu diesem Tag gibt es noch keine Einträge aus der Vergangenheit.'));
+      return card;
+    }
+    for (const { label, k } of items) {
+      const e = this.store.get(k);
+      const mood = MOODS.find(m => m.value === e.mood);
+      card.append(h('button', { class: 'recall', type: 'button', onclick: () => this.goTo(k) },
+        h('div', { class: 'when' }, `${label} · ${DateUtil.short(k)}`),
+        h('div', {}, h('span', { class: 'dot', style: `background:${moodColor(e.mood)}` }),
+          mood ? `${mood.emoji} ${mood.label}` : 'Keine Stimmung'),
+        e.events.length ? h('div', {}, e.events.join(' · ')) : null,
+        e.note ? h('div', { class: 's' }, truncate(e.note, 140)) : null));
+    }
+    return card;
+  }
+}
+
+/** Verlauf: alle Einträge als Liste, mit Suche */
+class ListView {
+  constructor(app) { this.app = app; this.query = ''; }
+
+  render(container) {
+    const search = h('input', { type: 'search', placeholder: 'Suchen in Ereignissen und Notizen …', value: this.query });
+    search.addEventListener('input', () => { this.query = search.value; this.refresh(); });
+    this.listBox = h('div');
+    container.append(h('h1', {}, 'Verlauf'), h('div', { class: 'card' }, search), this.listBox);
+    this.refresh();
+  }
+
+  refresh() {
+    const store = this.app.store;
+    const q = this.query.trim().toLowerCase();
+    const keys = store.keys().reverse().filter(k => {
+      if (!q) return true;
+      const e = store.get(k);
+      return e.events.some(t => t.toLowerCase().includes(q)) || e.note.toLowerCase().includes(q);
+    });
+
+    this.listBox.replaceChildren();
+    if (!keys.length) {
+      this.listBox.append(h('div', { class: 'card hint' }, q ? 'Nichts gefunden.' : 'Noch keine Einträge. Starte im Tab „Tag“.'));
+      return;
+    }
+
+    // Nach Monaten gruppieren
+    let card = null, month = '';
+    for (const k of keys) {
+      if (k.slice(0, 7) !== month) {
+        month = k.slice(0, 7);
+        this.listBox.append(h('h2', { style: 'margin:14px 4px 8px' }, `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`));
+        card = h('div', { class: 'card', style: 'padding:4px 14px' });
+        this.listBox.append(card);
+      }
+      const e = store.get(k);
+      const mood = MOODS.find(m => m.value === e.mood);
+      const text = e.events.length ? e.events.join(' · ') : (mood ? mood.label : 'Notiz');
+      card.append(h('button', { class: 'row', type: 'button', onclick: () => this.app.openDay(k) },
+        h('div', { class: 'rd' }, h('div', { class: 'rdn' }, DateUtil.day(k)), h('div', { class: 'rdw' }, DateUtil.weekdayShort(k))),
+        h('div', { class: 'rb' },
+          h('div', {}, h('span', { class: 'dot', style: `background:${moodColor(e.mood)}` }), text),
+          e.note ? h('div', { class: 's' }, truncate(e.note, 110)) : null)));
+    }
+  }
+}
+
+/** Kacheln: alle Tage eines Jahres als farbige Kacheln (Spalten = Monate, Zeilen = Tage) */
+class TilesView {
+  constructor(app) { this.app = app; }
+
+  render(container) {
+    const today = DateUtil.today();
+    container.append(h('h1', {}, 'Kacheln'), this.buildLegend());
+
+    // Alle Jahre mit Einträgen + aktuelles Jahr, neueste zuerst
+    const years = new Set(this.app.store.keys().map(k => Number(k.slice(0, 4))));
+    years.add(Number(today.slice(0, 4)));
+    [...years].sort((a, b) => b - a).forEach(y => container.append(this.buildYear(y, today)));
+  }
+
+  buildLegend() {
+    const item = (color, text) => h('span', {}, h('span', { class: 'dot', style: `background:${color}` }), text);
+    return h('div', { class: 'card legend' },
+      ...MOODS.map(m => item(moodColor(m.value), `${m.emoji} ${m.label}`)),
+      item('var(--partial)', 'Eintrag ohne Stimmung'),
+      item('var(--none)', 'Kein Eintrag'));
+  }
+
+  buildYear(year, today) {
+    const store = this.app.store;
+    const grid = h('div', { class: 'ygrid' });
+    grid.append(h('div'));
+    MONTHS_SHORT.forEach(m => grid.append(h('div', { class: 'hd' }, m)));
+
+    let days = 0;
+    for (let d = 1; d <= 31; d++) {
+      grid.append(h('div', { class: 'dl' }, String(d)));
+      for (let m = 1; m <= 12; m++) {
+        if (d > DateUtil.daysInMonth(year, m)) { grid.append(h('div')); continue; } // z. B. 30. Februar
+        const k = `${year}-${DateUtil.pad(m)}-${DateUtil.pad(d)}`;
+        const has = store.has(k);
+        if (has) days++;
+        const e = store.get(k);
+        let cls = 'tile';
+        if (has) cls += ' has';
+        if (k > today) cls += ' future';
+        if (k === today) cls += ' today';
+        grid.append(h('button', {
+          type: 'button', class: cls,
+          style: has ? `background:${e.mood ? moodColor(e.mood) : 'var(--partial)'}` : '',
+          'aria-label': DateUtil.short(k),
+          onclick: () => this.app.openDay(k),
+        }));
+      }
+    }
+    return h('div', { class: 'card' }, h('h2', {}, `${year} · ${days} ${days === 1 ? 'Tag' : 'Tage'} eingetragen`), grid);
+  }
+}
+
+/** Statistik: Stimmungsverteilung und Auswertung wiederkehrender Ereignisse */
+class StatsView {
+  constructor(app) { this.app = app; this.year = null; }
+
+  render(container) {
+    const stats = this.app.stats;
+    const years = stats.years();
+    const thisYear = Number(DateUtil.today().slice(0, 4));
+    if (this.year === null) this.year = years.includes(thisYear) ? String(thisYear) : (years[0] ? String(years[0]) : 'all');
+    const yr = this.year === 'all' ? 'all' : Number(this.year);
+
+    const select = h('select', { onchange: e => { this.year = e.target.value; this.app.render(); } },
+      ...['all', ...years.map(String)].map(v => h('option', { value: v, selected: v === this.year }, v === 'all' ? 'Alle Jahre' : v)));
+    container.append(h('h1', {}, 'Statistik'), h('div', { class: 'card' }, h('h2', {}, 'Zeitraum'), select));
+
+    container.append(this.buildMoodCard(stats.moodStats(yr)));
+    container.append(this.buildEventsCard(stats.eventStats(yr), yr));
+  }
+
+  buildMoodCard(ms) {
+    const card = h('div', { class: 'card' }, h('h2', {}, 'Stimmung'));
+    if (!ms.total) { card.append(h('div', { class: 'hint' }, 'Noch keine Stimmungen im Zeitraum.')); return card; }
+    card.append(h('div', { style: 'margin-bottom:6px' }, `${ms.total} Tage mit Stimmung · Ø `, h('b', {}, `${fmt1(ms.avg)} von 5`)));
+    const max = Math.max(...ms.counts, 1);
+    MOODS.forEach((m, i) => card.append(h('div', { class: 'bar' },
+      h('span', { class: 'lbl' }, m.emoji),
+      h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(ms.counts[i] / max) * 100}%;background:${moodColor(m.value)}` })),
+      h('span', { class: 'val' }, String(ms.counts[i])))));
+    return card;
+  }
+
+  buildEventsCard(events, yr) {
+    const card = h('div', { class: 'card' }, h('h2', {}, 'Ereignisse (bis heute)'));
+    if (!events.length) { card.append(h('div', { class: 'hint' }, 'Keine Ereignisse im Zeitraum.')); return card; }
+
+    for (const e of events) {
+      const detail = h('div', { class: 'detail', hidden: true });
+      let built = false;
+      const head = h('button', {
+        class: 'top', type: 'button',
+        onclick: () => {
+          if (!built) { detail.append(...this.buildDetail(e, yr)); built = true; }
+          detail.hidden = !detail.hidden;
+        },
+      },
+        h('div', {},
+          h('div', { class: 't' }, e.title),
+          h('div', { class: 's' }, `Ø ${fmt1(e.perMonth)}× pro Monat` + (e.avgInterval ? ` · alle ${Math.round(e.avgInterval)} Tage` : ''))),
+        h('div', { class: 'cnt' }, `${e.count}×`));
+      card.append(h('div', { class: 'statrow' }, head, detail));
+    }
+    return card;
+  }
+
+  /** Detailansicht eines Ereignisses: Eckdaten, Balkendiagramm, Datumsliste */
+  buildDetail(e, yr) {
+    const since = e.daysSince === 0 ? 'heute' : e.daysSince === 1 ? 'gestern' : `vor ${e.daysSince} Tagen`;
+    const info = h('div', {},
+      h('div', {}, `Erstes Mal: ${DateUtil.short(e.first)}`),
+      h('div', {}, `Zuletzt: ${DateUtil.short(e.last)} (${since})`));
+
+    // Balken: pro Monat (einzelnes Jahr) oder pro Jahr (alle Jahre)
+    let items;
+    if (yr === 'all') {
+      const byYear = {};
+      e.dates.forEach(d => { const y = d.slice(0, 4); byYear[y] = (byYear[y] || 0) + 1; });
+      items = Object.keys(byYear).sort().map(y => ({ label: y, count: byYear[y] }));
+    } else {
+      items = MONTHS_SHORT.map(m => ({ label: m, count: 0 }));
+      e.dates.forEach(d => { items[Number(d.slice(5, 7)) - 1].count++; });
+    }
+    const max = Math.max(...items.map(i => i.count), 1);
+    const bars = h('div', { class: 'mbars' }, ...items.map(i => h('div', { class: 'col' },
+      h('span', {}, i.count ? String(i.count) : ''),
+      h('i', { style: `height:${i.count ? Math.max(3, Math.round((i.count / max) * 44)) : 0}px` }),
+      h('span', {}, i.label))));
+
+    const dates = h('div', { class: 'datelist' }, ...[...e.dates].reverse().slice(0, 60).map(d =>
+      h('button', { class: 'chip', type: 'button', onclick: () => this.app.openDay(d) }, DateUtil.short(d))));
+
+    return [info, bars, dates];
+  }
+}
+
+/** Mehr: Export, Backup, Import, Infos */
+class MoreView {
+  constructor(app) { this.app = app; }
+
+  render(container) {
+    const store = this.app.store;
+    const stamp = DateUtil.today();
+    const dayCount = store.keys().length;
+
+    // --- Export ---
+    const exportCard = h('div', { class: 'card' },
+      h('h2', {}, 'Export für Excel (CSV)'),
+      h('button', { class: 'btn block', type: 'button',
+        onclick: () => Exporter.deliver(`tagebuch-tage-${stamp}.csv`, Exporter.daysCsv(store), 'text/csv') }, 'Eine Zeile pro Tag'),
+      h('button', { class: 'btn block', type: 'button',
+        onclick: () => Exporter.deliver(`tagebuch-ereignisse-${stamp}.csv`, Exporter.eventsCsv(store), 'text/csv') }, 'Eine Zeile pro Ereignis'),
+      h('div', { class: 'hint' }, 'Auf dem iPhone öffnet sich das Teilen-Menü, z. B. „In Dateien sichern“.'));
+
+    // --- Backup ---
+    const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
+    fileInput.addEventListener('change', () => { if (fileInput.files[0]) this.importFile(fileInput.files[0]); });
+    const backupCard = h('div', { class: 'card' },
+      h('h2', {}, 'Backup'),
+      h('div', { class: 'hint', style: 'margin-bottom:10px' },
+        'Deine Daten liegen nur auf diesem Gerät (im Browser). Sichere sie regelmäßig als Backup.'),
+      h('button', { class: 'btn block', type: 'button',
+        onclick: () => Exporter.deliver(`tagebuch-backup-${stamp}.json`, Exporter.backupJson(store), 'application/json') }, 'Backup speichern (JSON)'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => fileInput.click() }, 'Backup einspielen'),
+      fileInput);
+
+    // --- Info & Löschen ---
+    const infoCard = h('div', { class: 'card' },
+      h('h2', {}, 'Info'),
+      h('div', {}, `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} eingetragen`),
+      h('div', { class: 'hint', style: 'margin:8px 0 14px' },
+        'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
+      h('button', { class: 'btn danger block', type: 'button', onclick: () => this.clearAll() }, 'Alle Daten löschen'));
+
+    container.append(h('h1', {}, 'Mehr'), exportCard, backupCard, infoCard);
+  }
+
+  async importFile(file) {
+    try {
+      const data = JSON.parse(await file.text());
+      if (!confirm('Backup einspielen? Einträge für gleiche Tage werden überschrieben.')) return;
+      const n = this.app.store.importData(data);
+      alert(`${n} Tage importiert.`);
+      this.app.render();
+    } catch (e) {
+      alert('Die Datei konnte nicht gelesen werden.');
+    }
+  }
+
+  clearAll() {
+    if (!confirm('Wirklich ALLE Einträge löschen? Das kann nicht rückgängig gemacht werden.')) return;
+    if (!confirm('Bitte nochmal bestätigen: Alles löschen?')) return;
+    this.app.store.clearAll();
+    this.app.render();
+  }
+}
+
+/* ---------- 8. App (Navigation & Start) ---------- */
+
+class App {
+  constructor() {
+    this.store = new DiaryStore(new Repository());
+    this.stats = new Statistics(this.store);
+    this.currentDate = DateUtil.today();
+    this.tab = 'day';
+    this.tabs = [
+      { id: 'day',   label: 'Tag',      icon: '📝' },
+      { id: 'list',  label: 'Verlauf',  icon: '📖' },
+      { id: 'tiles', label: 'Kacheln',  icon: '🟩' },
+      { id: 'stats', label: 'Statistik', icon: '📊' },
+      { id: 'more',  label: 'Mehr',     icon: '⚙️' },
+    ];
+    this.views = {
+      day: new DayView(this), list: new ListView(this), tiles: new TilesView(this),
+      stats: new StatsView(this), more: new MoreView(this),
+    };
+    this.viewEl = document.getElementById('view');
+    this.tabEl = document.getElementById('tabbar');
+  }
+
+  init() {
+    this.tabEl.replaceChildren(...this.tabs.map(t => h('button', {
+      type: 'button', 'data-tab': t.id, onclick: () => this.go(t.id, true),
+    }, h('span', { class: 'ico' }, t.icon), t.label)));
+    this.render();
+    // Browser bitten, die Daten nicht automatisch zu löschen (falls unterstützt)
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+
+  /** Tab wechseln; beim Wechsel zum Tab "Tag" über die Leiste geht es zu heute */
+  go(tab, fromTabBar = false) {
+    if (tab === 'day' && fromTabBar) this.currentDate = DateUtil.today();
+    this.tab = tab;
+    this.render();
+    window.scrollTo(0, 0);
+  }
+
+  /** Einen bestimmten Tag in der Tagesansicht öffnen */
+  openDay(key) {
+    this.currentDate = key;
+    this.go('day');
+  }
+
+  render() {
+    this.viewEl.replaceChildren();
+    this.views[this.tab].render(this.viewEl);
+    this.tabEl.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.tab === this.tab));
+  }
+}
+
+new App().init();
+</script>
+</body>
+</html>
