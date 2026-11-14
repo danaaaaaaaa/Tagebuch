@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Tagebuch">
-<meta name="theme-color" content="#f6f5f1">
+<meta name="theme-color" content="#f4f4fb">
 <title>Tagebuch</title>
 
 <style>
@@ -15,31 +15,40 @@
    Design-Variablen (hell / dunkel automatisch)
    ===================================================================== */
 :root {
-  --bg: #f6f5f1;
-  --card: #ffffff;
-  --text: #1d1d1f;
-  --muted: #6e6e73;
-  --line: #e4e2da;
-  --accent: #3b6fd4;
-  --none: #d9dce3;      /* Tag ohne Eintrag */
-  --partial: #9aa3b2;   /* Eintrag ohne Stimmung */
+  --bg: #f4f4fb;
+  --surface: rgba(255, 255, 255, .86);
+  --surface-solid: #ffffff;
+  --text: #171923;
+  --muted: #6b7085;
+  --line: rgba(23, 25, 35, .08);
+  --accent: #6366f1;
+  --accent2: #8b5cf6;
+  --accent-soft: rgba(99, 102, 241, .13);
+  --none: rgba(120, 125, 150, .14);   /* Tag ohne Eintrag / neutrale Fläche */
+  --partial: #aab0c4;                 /* Eintrag ohne Stimmung */
+  --danger: #e5484d;
+  --shadow: 0 1px 2px rgba(20, 22, 40, .04), 0 10px 28px rgba(20, 22, 40, .07);
   /* Stimmungsfarben 1 (sehr schlecht) bis 5 (sehr gut) */
-  --m1: #e5534b;
-  --m2: #f08c3a;
-  --m3: #f2d046;
-  --m4: #8fcf6a;
-  --m5: #3fae5a;
+  --m1: #f0616d;
+  --m2: #f7a35c;
+  --m3: #f5d76e;
+  --m4: #88d498;
+  --m5: #3dbe8b;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111214;
-    --card: #1c1d20;
-    --text: #f2f2f4;
-    --muted: #9a9aa2;
-    --line: #2c2d31;
-    --accent: #6b9bff;
-    --none: #34363c;
-    --partial: #6b7280;
+    --bg: #0e0f15;
+    --surface: rgba(30, 32, 44, .8);
+    --surface-solid: #1b1d29;
+    --text: #f1f2f7;
+    --muted: #9a9eb3;
+    --line: rgba(255, 255, 255, .08);
+    --accent: #7c83ff;
+    --accent2: #a78bfa;
+    --accent-soft: rgba(124, 131, 255, .18);
+    --none: rgba(255, 255, 255, .07);
+    --partial: #5b6075;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px rgba(0, 0, 0, .35);
   }
 }
 
@@ -52,170 +61,257 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+/* weicher Farbverlauf im Hintergrund */
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(700px 380px at 0% -5%, rgba(99, 102, 241, .20), transparent 65%),
+    radial-gradient(640px 380px at 100% 0%, rgba(236, 72, 153, .12), transparent 65%);
 }
 [hidden] { display: none !important; }
 #app {
-  max-width: 640px;
-  margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 12px) 12px calc(84px + env(safe-area-inset-bottom));
+  max-width: 640px; margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 14px) 14px calc(112px + env(safe-area-inset-bottom));
 }
-h1 { font-size: 24px; margin: 4px 2px 12px; }
+body.locked #app, body.locked #tabbar { display: none; }
+
+h1 { font-size: 30px; font-weight: 800; letter-spacing: -.03em; margin: 6px 4px 16px; }
 h2 {
-  font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
-  color: var(--muted); margin: 0 0 10px; font-weight: 600;
+  font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--muted); margin: 0 0 12px; font-weight: 700;
 }
 button { font: inherit; color: inherit; cursor: pointer; }
+button:active { transform: scale(.97); }
+.ico { display: inline-flex; }
+.ico svg { width: 20px; height: 20px; display: block; }
+
 .card {
-  background: var(--card); border: 1px solid var(--line);
-  border-radius: 14px; padding: 14px; margin-bottom: 12px;
+  background: var(--surface); border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border-radius: 24px; padding: 18px; margin-bottom: 14px; box-shadow: var(--shadow);
 }
 .hint { color: var(--muted); font-size: 14px; }
 .s { color: var(--muted); font-size: 13px; }
 
 /* Formularfelder (16px verhindert Zoomen auf dem iPhone) */
-input[type=text], input[type=search], input[type=date], select, textarea {
-  width: 100%; font: inherit; font-size: 16px; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: 10px;
-  background: var(--bg); color: var(--text);
+input[type=text], input[type=search], input[type=password], select, textarea {
+  width: 100%; font: inherit; font-size: 16px; padding: 12px 14px;
+  border: 1.5px solid transparent; border-radius: 14px;
+  background: var(--none); color: var(--text); outline: none; transition: border-color .15s, background .15s;
 }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); background: var(--accent-soft); }
 textarea { min-height: 150px; resize: vertical; }
+.stack input, .stack select { margin-bottom: 10px; }
 
 /* Buttons */
 .btn {
-  background: var(--accent); color: #fff; border: 0; border-radius: 10px;
-  padding: 11px 16px; font-weight: 600;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff;
+  border: 0; border-radius: 16px; padding: 14px 18px; font-weight: 700;
+  box-shadow: 0 8px 20px rgba(99, 102, 241, .28); transition: transform .12s;
 }
-.btn.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
-.btn.danger { background: #d64545; }
-.btn.block { display: block; width: 100%; margin-bottom: 8px; }
+.btn.secondary { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.btn.danger { background: var(--danger); box-shadow: 0 8px 20px rgba(229, 72, 77, .25); }
+.btn:disabled { opacity: .6; }
+.btn.block { display: block; width: 100%; margin-bottom: 10px; }
+.pill {
+  border: 0; background: var(--accent-soft); color: var(--accent);
+  font-weight: 700; font-size: 13px; border-radius: 999px; padding: 8px 14px;
+}
+.iconbtn {
+  width: 38px; height: 38px; border-radius: 13px; border: 0; background: var(--none);
+  display: grid; place-items: center; color: var(--text); flex: none;
+}
+.iconbtn .ico svg { width: 18px; height: 18px; }
 
-/* Tab-Leiste unten */
+/* Tab-Leiste: schwebende Kapsel unten */
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex;
-  background: var(--card); border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
+  position: fixed; left: 14px; right: 14px; z-index: 10;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  max-width: 612px; margin: 0 auto; display: flex; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 28px;
+  -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: var(--shadow), 0 14px 34px rgba(0, 0, 0, .10);
 }
 .tabbar button {
-  flex: 1; background: none; border: 0; padding: 8px 0 6px; font-size: 11px;
-  color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px;
+  flex: 1; border: 0; background: none; border-radius: 22px; padding: 9px 0 7px;
+  color: var(--muted); font-size: 10.5px; font-weight: 700;
+  display: flex; flex-direction: column; align-items: center; gap: 3px; transition: background .2s, color .2s;
 }
-.tabbar .ico { font-size: 20px; }
-.tabbar button.active { color: var(--accent); font-weight: 600; }
+.tabbar .ico svg { width: 22px; height: 22px; }
+.tabbar button.active { color: var(--accent); background: var(--accent-soft); }
+
+/* =====================================================================
+   Kalender (Startseite)
+   ===================================================================== */
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 8px; }
+.cal-title { font-size: 21px; font-weight: 800; letter-spacing: -.02em; }
+.cal-title .yr { color: var(--muted); font-weight: 600; }
+.cal-nav { display: flex; gap: 6px; align-items: center; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.cal-wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; padding-bottom: 2px; }
+.cal-day {
+  aspect-ratio: 1; border: 0; border-radius: 14px; background: transparent; color: var(--text);
+  font-size: 15px; font-weight: 600; position: relative; display: grid; place-items: center;
+  transition: transform .12s;
+}
+.cal-day.has { background: var(--none); }
+.cal-day.mood { background: var(--c); color: #14161c; }
+.cal-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.cal-day.sel { box-shadow: 0 0 0 3px var(--surface-solid), 0 0 0 5.5px var(--accent); z-index: 1; font-weight: 800; }
+.cal-day.sel.today { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px var(--surface-solid), 0 0 0 5.5px var(--accent); }
+.cal-day.sel:not(.mood) { background: var(--accent-soft); }
+.cal-day .pip { position: absolute; bottom: 5px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .6; }
 
 /* =====================================================================
    Tagesansicht
    ===================================================================== */
-.datenav { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
-.datenav input { flex: 1; text-align: center; font-weight: 600; }
-.iconbtn {
-  width: 46px; height: 44px; border-radius: 10px; border: 1px solid var(--line);
-  background: var(--card); font-size: 22px; flex: none;
-}
-.weekday { font-size: 20px; font-weight: 700; margin: 8px 2px 12px; }
+.day-head { margin: 4px 4px 14px; }
+.day-head .rel { font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
+.day-head .dl { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
 
-.moods { display: flex; gap: 6px; }
+.cardhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; min-height: 34px; }
+.cardhead h2 { margin: 0; }
+
+/* Stimmung: farbige Kacheln */
+.moods { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .mood {
-  flex: 1; border: 2px solid transparent; border-radius: 12px; padding: 8px 2px;
-  background: var(--bg); display: flex; flex-direction: column; align-items: center;
-  gap: 2px; font-size: 11px; line-height: 1.15; color: var(--muted); text-align: center;
+  border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center;
+  gap: 7px; color: var(--muted); font-size: 11px; font-weight: 700; line-height: 1.15; text-align: center;
 }
-.mood .e { font-size: 26px; }
-.mood.sel {
-  border-color: var(--c); color: var(--text); font-weight: 600;
-  background: color-mix(in srgb, var(--c) 22%, transparent);
+.mood .sw {
+  width: 100%; aspect-ratio: 1; border-radius: 18px; background: var(--c); color: #14161c;
+  display: grid; place-items: center; transition: transform .15s, box-shadow .15s, opacity .15s;
 }
+.mood .sw .ico svg { width: 24px; height: 24px; opacity: 0; transition: opacity .15s; stroke-width: 3; }
+.mood.sel { color: var(--text); }
+.mood.sel .sw { transform: scale(1.06); box-shadow: 0 0 0 3px var(--surface-solid), 0 0 0 5.5px var(--c); }
+.mood.sel .sw .ico svg { opacity: 1; }
+.moods.has-sel .mood:not(.sel) .sw { opacity: .42; }
 
+/* Ereignisse */
 .eventrow {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 0; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  border-radius: 16px; background: var(--none); margin-bottom: 8px;
 }
-.x { background: none; border: 0; color: var(--muted); font-size: 24px; padding: 0 8px; }
-.addrow { display: flex; gap: 8px; margin-top: 10px; }
-.addrow .btn { flex: none; min-width: 48px; font-size: 20px; padding: 6px 14px; }
-.suggest { margin-top: 12px; }
-.suggest .hint { margin-bottom: 6px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.eventrow .etxt { flex: 1; min-width: 0; word-break: break-word; font-weight: 600; }
+.eventrow .eact { display: flex; gap: 5px; }
+.eventrow input { padding: 9px 12px; }
+.ibtn {
+  width: 34px; height: 34px; border: 0; border-radius: 11px; background: var(--surface-solid);
+  color: var(--text); display: grid; place-items: center; flex: none;
+}
+.ibtn .ico svg { width: 17px; height: 17px; }
+.ibtn:disabled { opacity: .3; }
+.ibtn.ok { background: var(--accent); color: #fff; }
+.ibtn.del { color: var(--danger); }
+.addrow { display: flex; gap: 8px; margin-top: 12px; }
+.addrow .btn { padding: 0 16px; flex: none; display: grid; place-items: center; }
+.suggest { margin-top: 14px; }
+.suggest .hint { margin-bottom: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
 .chip {
-  border: 1px solid var(--line); background: var(--bg); border-radius: 999px;
-  padding: 6px 12px; font-size: 15px;
+  border: 0; background: var(--none); border-radius: 999px; padding: 8px 14px;
+  font-size: 15px; font-weight: 600;
 }
-.chip .n { color: var(--muted); font-size: 12px; margin-left: 5px; }
+.chip .n { color: var(--muted); font-size: 12px; margin-left: 6px; font-weight: 700; }
 
+/* Rückblick */
 .recall {
-  display: block; width: 100%; text-align: left; background: var(--bg);
-  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+  display: block; width: 100%; text-align: left; background: var(--none);
+  border: 0; border-radius: 18px; padding: 12px 14px; margin-bottom: 8px;
 }
-.recall .when { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
-.dot {
-  display: inline-block; width: 12px; height: 12px; border-radius: 50%;
-  background: var(--none); vertical-align: -1px; margin-right: 6px;
+.recall .when { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.swatch {
+  display: inline-block; width: 14px; height: 14px; border-radius: 5px;
+  background: var(--none); vertical-align: -2px; margin-right: 7px;
 }
 
 /* =====================================================================
    Verlauf
    ===================================================================== */
 .row {
-  display: flex; gap: 12px; width: 100%; text-align: left; background: none;
-  border: 0; border-bottom: 1px solid var(--line); padding: 10px 0;
+  display: flex; gap: 14px; width: 100%; text-align: left; background: none; align-items: center;
+  border: 0; border-bottom: 1px solid var(--line); padding: 12px 0; border-radius: 0;
 }
 .row:last-child { border-bottom: 0; }
-.rd { width: 34px; text-align: center; flex: none; }
-.rdn { font-size: 18px; font-weight: 700; line-height: 1.1; }
-.rdw { font-size: 11px; color: var(--muted); }
-.rb { flex: 1; min-width: 0; }
+.rd {
+  width: 48px; height: 48px; border-radius: 15px; flex: none; background: var(--c, var(--none));
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.rd.m { color: #14161c; }
+.rdn { font-size: 18px; font-weight: 800; line-height: 1.05; }
+.rdw { font-size: 10.5px; font-weight: 700; opacity: .7; text-transform: uppercase; }
+.rb { flex: 1; min-width: 0; font-weight: 600; }
+.mh { margin: 18px 6px 10px; }
 
 /* =====================================================================
    Kacheln (Jahresübersicht)
    ===================================================================== */
-.legend { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 13px; }
-.ygrid { display: grid; grid-template-columns: 20px repeat(12, 1fr); gap: 2px; }
-.ygrid .hd { font-size: 9px; color: var(--muted); text-align: center; }
-.ygrid .dl {
-  font-size: 9px; color: var(--muted); display: flex; align-items: center;
-  justify-content: flex-end; padding-right: 3px;
-}
-.tile {
-  aspect-ratio: 1; border-radius: 4px; border: 0; padding: 0;
-  background: var(--none); opacity: .35;
-}
-.tile.future { opacity: .15; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; font-weight: 600; }
+.ygrid { display: grid; grid-template-columns: 20px repeat(12, 1fr); gap: 3px; }
+.ygrid .hd { font-size: 9px; font-weight: 700; color: var(--muted); text-align: center; }
+.ygrid .dl { font-size: 9px; color: var(--muted); display: flex; align-items: center; justify-content: flex-end; padding-right: 3px; }
+.tile { aspect-ratio: 1; border-radius: 6px; border: 0; padding: 0; background: var(--none); opacity: .45; }
+.tile.future { opacity: .2; }
 .tile.has { opacity: 1; }
 .tile.today { outline: 2px solid var(--text); outline-offset: 1px; opacity: 1; }
 
 /* =====================================================================
    Statistik
    ===================================================================== */
-.bar { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 5px 0; }
-.bar .lbl { width: 28px; text-align: center; font-size: 18px; }
-.bar .track { flex: 1; background: var(--bg); border-radius: 6px; height: 14px; overflow: hidden; }
-.bar .fill { height: 100%; border-radius: 6px; }
+.bar { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; margin: 7px 0; }
+.bar .lbl { width: 112px; flex: none; }
+.bar .track { flex: 1; background: var(--none); border-radius: 8px; height: 16px; overflow: hidden; }
+.bar .fill { height: 100%; border-radius: 8px; }
 .bar .val { width: 28px; text-align: right; color: var(--muted); }
-.statrow { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.statrow { border-bottom: 1px solid var(--line); padding: 12px 0; }
 .statrow:last-child { border-bottom: 0; }
 .statrow .top {
   display: flex; justify-content: space-between; align-items: center; width: 100%;
   background: none; border: 0; text-align: left; padding: 0; gap: 10px;
 }
-.statrow .t { font-weight: 600; }
-.statrow .cnt { font-size: 18px; font-weight: 700; color: var(--accent); }
-.detail { margin-top: 10px; font-size: 14px; }
-.mbars { display: flex; align-items: flex-end; gap: 4px; height: 82px; margin: 12px 0 6px; }
+.statrow .t { font-weight: 700; }
+.statrow .cnt { font-size: 20px; font-weight: 800; color: var(--accent); }
+.detail { margin-top: 12px; font-size: 14px; }
+.mbars { display: flex; align-items: flex-end; gap: 5px; height: 84px; margin: 14px 0 6px; }
 .mbars .col {
-  flex: 1; min-width: 0; display: flex; flex-direction: column;
-  justify-content: flex-end; align-items: center; font-size: 10px; color: var(--muted);
+  flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end;
+  align-items: center; font-size: 10px; font-weight: 600; color: var(--muted);
 }
-.mbars .col i {
-  display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0;
+.mbars .col i { display: block; width: 100%; background: linear-gradient(180deg, var(--accent2), var(--accent)); border-radius: 6px 6px 3px 3px; }
+.datelist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.datelist .chip { font-size: 13px; padding: 5px 11px; }
+
+/* =====================================================================
+   Sperrbildschirm
+   ===================================================================== */
+#lock { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: var(--bg); overflow: auto; }
+#lock::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(700px 420px at 0% 0%, rgba(99, 102, 241, .25), transparent 65%),
+    radial-gradient(640px 420px at 100% 100%, rgba(236, 72, 153, .18), transparent 65%);
 }
-.datelist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.datelist .chip { font-size: 13px; padding: 4px 10px; }
+.lock-card { position: relative; width: 100%; max-width: 360px; text-align: center; }
+.lock-logo {
+  width: 78px; height: 78px; margin: 0 auto 20px; border-radius: 26px; color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); display: grid; place-items: center;
+  box-shadow: 0 14px 34px rgba(99, 102, 241, .4);
+}
+.lock-logo .ico svg { width: 36px; height: 36px; }
+.lock-card h1 { margin: 0 0 6px; }
+.lock-card p { color: var(--muted); margin: 0 0 22px; font-size: 15px; }
+.lock-card input { margin-bottom: 10px; text-align: center; background: var(--surface-solid); }
+.err { color: var(--danger); font-size: 14px; font-weight: 600; min-height: 22px; margin-bottom: 8px; }
 </style>
 </head>
 
 <body>
 <div id="app"><main id="view"></main></div>
 <nav class="tabbar" id="tabbar" aria-label="Hauptnavigation"></nav>
+<div id="lock" hidden></div>
 
 <script>
 'use strict';
@@ -223,31 +319,69 @@ textarea { min-height: 150px; resize: vertical; }
 /* =====================================================================
    TAGEBUCH-APP
    Aufbau:
-     1. Konstanten & Hilfsfunktionen
-     2. DateUtil      – Datumsfunktionen
-     3. Repository    – Speichern/Laden (localStorage)
-     4. DiaryStore    – Einträge verwalten (Stimmung, Ereignisse, Notiz)
-     5. Statistics    – Auswertungen (Ereignisse, Stimmung)
-     6. Exporter      – CSV-/JSON-Export
-     7. Views         – DayView, ListView, TilesView, StatsView, MoreView
-     8. App           – Navigation & Start
+     1. Konstanten, Icons & Hilfsfunktionen
+     2. DateUtil     – Datumsfunktionen
+     3. Vault        – Verschlüsselung (Passwort -> AES-GCM) und Speicherung
+     4. DiaryStore   – Einträge verwalten (Stimmung, Ereignisse, Notiz)
+     5. Statistics   – Auswertungen
+     6. Exporter     – CSV-/JSON-Export
+     7. Views        – DayView (mit Monatskalender), ListView, TilesView, StatsView, MoreView
+     8. LockScreen   – Einrichten / Entsperren
+     9. App          – Navigation, Sperren, Start
+
    Datenmodell (pro Tag, Schlüssel "JJJJ-MM-TT"):
      { mood: 1..5 | null, events: ["Friseur", ...], note: "Text" }
    ===================================================================== */
 
-/* ---------- 1. Konstanten & Hilfsfunktionen ---------- */
+/* ---------- 1. Konstanten, Icons & Hilfsfunktionen ---------- */
 
 const MOODS = [
-  { value: 1, label: 'Sehr schlecht', emoji: '😞' },
-  { value: 2, label: 'Schlecht',      emoji: '😕' },
-  { value: 3, label: 'Neutral',       emoji: '😐' },
-  { value: 4, label: 'Gut',           emoji: '🙂' },
-  { value: 5, label: 'Sehr gut',      emoji: '😄' },
+  { value: 1, label: 'Sehr schlecht' },
+  { value: 2, label: 'Schlecht' },
+  { value: 3, label: 'Neutral' },
+  { value: 4, label: 'Gut' },
+  { value: 5, label: 'Sehr gut' },
 ];
 const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 const MONTHS_SHORT = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
 const WEEKDAYS = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
 const WEEKDAYS_SHORT = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+const WEEKDAYS_MON = ['Mo','Di','Mi','Do','Fr','Sa','So']; // Kalender beginnt mit Montag
+
+/** Optionen für die automatische Sperre (Sekunden im Hintergrund; -1 = nie) */
+const LOCK_OPTIONS = [
+  { secs: 0,   label: 'Sofort beim Verlassen' },
+  { secs: 60,  label: 'Nach 1 Minute' },
+  { secs: 300, label: 'Nach 5 Minuten' },
+  { secs: 900, label: 'Nach 15 Minuten' },
+  { secs: -1,  label: 'Nur beim Neustart' },
+];
+
+/** Icon-Pfade (24x24, Linienstil) */
+const ICON_PATHS = {
+  day:   '<rect x="3" y="4" width="18" height="17" rx="4"/><path d="M8 2v4M16 2v4M3 10h18"/>',
+  list:  '<path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  tiles: '<rect x="3" y="3" width="7.5" height="7.5" rx="2.2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2.2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2.2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2.2"/>',
+  stats: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+  more:  '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  left:  '<path d="M15 6l-6 6 6 6"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
+  up:    '<path d="M6 15l6-6 6 6"/>',
+  down:  '<path d="M6 9l6 6 6-6"/>',
+  edit:  '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
+  x:     '<path d="M6 6l12 12M18 6L6 18"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  plus:  '<path d="M12 5v14M5 12h14"/>',
+  lock:  '<rect x="4" y="10" width="16" height="11" rx="3.5"/><path d="M8 10V7.5a4 4 0 018 0V10"/>',
+};
+
+/** Icon als Element (statische, vertrauenswürdige SVG-Strings) */
+function icon(name) {
+  const s = document.createElement('span');
+  s.className = 'ico';
+  s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
+  return s;
+}
 
 /** CSS-Farbe zu einer Stimmung (oder neutral, wenn keine gewählt) */
 const moodColor = m => (m ? `var(--m${m})` : 'var(--none)');
@@ -257,10 +391,17 @@ const fmt1 = n => n.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumF
 const norm = s => s.trim().toLowerCase();
 /** Text kürzen */
 const truncate = (s, n) => (s.length > n ? s.slice(0, n).trimEnd() + '…' : s);
+/** Base64 <-> Bytes (für die verschlüsselte Speicherung) */
+const b64enc = bytes => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const b64dec = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
 
 /**
  * Kleiner DOM-Helfer: h('div', {class:'x', onclick: fn}, child1, child2 ...)
- * Verwendet textContent statt innerHTML -> keine Probleme mit Sonderzeichen.
+ * Verwendet textContent statt innerHTML. null/false-Kinder werden ignoriert.
  */
 function h(tag, props, ...children) {
   const el = document.createElement(tag);
@@ -272,12 +413,24 @@ function h(tag, props, ...children) {
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, v);
   }
-  for (const c of children.flat()) {
-    if (c == null || c === false) continue;
-    el.append(c.nodeType ? c : document.createTextNode(String(c)));
-  }
+  mount(el, children);
   return el;
 }
+
+/**
+ * Kinder anhängen und dabei null/false überspringen.
+ * (Element.append(null) würde sonst den Text "null" anzeigen.)
+ */
+function mount(parent, ...nodes) {
+  for (const n of nodes.flat(Infinity)) {
+    if (n == null || n === false) continue;
+    parent.append(n.nodeType ? n : document.createTextNode(String(n)));
+  }
+  return parent;
+}
+
+/** Kleines farbiges Quadrat für eine Stimmung */
+const swatch = mood => h('span', { class: 'swatch', style: `background:${moodColor(mood)}` });
 
 /* ---------- 2. DateUtil ---------- */
 
@@ -298,6 +451,12 @@ class DateUtil {
     d.setDate(Math.min(day, DateUtil.daysInMonth(d.getFullYear(), d.getMonth() + 1)));
     return DateUtil.toKey(d);
   }
+  /** Monatsschlüssel "JJJJ-MM" verschieben */
+  static shiftMonthKey(monthKey, n) {
+    const [y, m] = monthKey.split('-').map(Number);
+    const d = new Date(y, m - 1 + n, 1);
+    return `${d.getFullYear()}-${DateUtil.pad(d.getMonth() + 1)}`;
+  }
   static diffDays(a, b) { return Math.round((DateUtil.fromKey(b) - DateUtil.fromKey(a)) / 86400000); }
   static daysInMonth(year, month) { return new Date(year, month, 0).getDate(); } // month: 1..12
   static weekday(key) { return WEEKDAYS[DateUtil.fromKey(key).getDay()]; }
@@ -310,37 +469,147 @@ class DateUtil {
     const d = DateUtil.fromKey(key);
     return `${WEEKDAYS[d.getDay()]}, ${d.getDate()}. ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
   }
+  /** "Heute", "Gestern", "Vor 3 Tagen" ... */
+  static relative(key) {
+    const diff = DateUtil.diffDays(DateUtil.today(), key);
+    if (diff === 0) return 'Heute';
+    if (diff === 1) return 'Morgen';
+    if (diff === -1) return 'Gestern';
+    return diff > 0 ? `In ${diff} Tagen` : `Vor ${-diff} Tagen`;
+  }
 }
 
-/* ---------- 3. Repository (Speicherung im Browser) ---------- */
+/* ---------- 3. Vault (Passwort-Verschlüsselung) ---------- */
 
-class Repository {
-  constructor(storageKey = 'tagebuch.v1') { this.storageKey = storageKey; }
-  load() {
-    try {
-      const raw = localStorage.getItem(this.storageKey);
-      return raw ? JSON.parse(raw) : {};
-    } catch (e) { return {}; }
+/**
+ * Speichert alle Einträge verschlüsselt im Browser (localStorage).
+ * Passwort -> Schlüssel (PBKDF2) -> Verschlüsselung (AES-GCM).
+ * Das Passwort selbst wird nirgends gespeichert.
+ */
+class Vault {
+  constructor(storageKey = 'tagebuch.secure.v1') {
+    this.storageKey = storageKey;
+    this.key = null;            // abgeleiteter Schlüssel (nur im Arbeitsspeicher)
+    this.salt = null;
+    this.iterations = 250000;
   }
-  save(data) {
-    try { localStorage.setItem(this.storageKey, JSON.stringify(data)); return true; }
-    catch (e) { return false; }
+  static available() { return !!(window.crypto && crypto.subtle); }
+  exists() { return localStorage.getItem(this.storageKey) !== null; }
+  get unlocked() { return this.key !== null; }
+
+  async deriveKey(password, salt, iterations) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+
+  /** Neuen Tresor anlegen */
+  async create(password, json) {
+    this.salt = crypto.getRandomValues(new Uint8Array(16));
+    this.iterations = 250000;
+    this.key = await this.deriveKey(password, this.salt, this.iterations);
+    await this.save(json);
+  }
+
+  /** Entsperren; wirft einen Fehler bei falschem Passwort. Gibt den entschlüsselten JSON-Text zurück. */
+  async unlock(password) {
+    const blob = JSON.parse(localStorage.getItem(this.storageKey));
+    const salt = b64dec(blob.salt);
+    const key = await this.deriveKey(password, salt, blob.iter);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64dec(blob.iv) }, key, b64dec(blob.data));
+    this.salt = salt; this.iterations = blob.iter; this.key = key;
+    return new TextDecoder().decode(plain);
+  }
+
+  /** Prüfen, ob ein Passwort zum gespeicherten Tresor passt */
+  async verify(password) {
+    try {
+      const blob = JSON.parse(localStorage.getItem(this.storageKey));
+      const key = await this.deriveKey(password, b64dec(blob.salt), blob.iter);
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64dec(blob.iv) }, key, b64dec(blob.data));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** Verschlüsselt speichern (bei jedem Speichern neuer Zufallswert "iv") */
+  async save(json) {
+    if (!this.key) throw new Error('Tresor ist gesperrt');
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const enc = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, new TextEncoder().encode(json));
+    localStorage.setItem(this.storageKey, JSON.stringify({
+      v: 1, iter: this.iterations, salt: b64enc(this.salt), iv: b64enc(iv), data: b64enc(new Uint8Array(enc)),
+    }));
+  }
+
+  async changePassword(newPassword, json) {
+    this.salt = crypto.getRandomValues(new Uint8Array(16));
+    this.key = await this.deriveKey(newPassword, this.salt, this.iterations);
+    await this.save(json);
+  }
+
+  lock() { this.key = null; this.salt = null; }
+
+  /** Backup mit eigenem Passwort verschlüsseln -> Text für die Backup-Datei */
+  async encryptBackup(password, json) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await this.deriveKey(password, salt, this.iterations);
+    const enc = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(json));
+    return JSON.stringify({
+      format: 'tagebuch-backup', v: 1, iter: this.iterations,
+      salt: b64enc(salt), iv: b64enc(iv), data: b64enc(new Uint8Array(enc)),
+    });
+  }
+
+  /** Verschlüsseltes Backup entschlüsseln; wirft einen Fehler bei falschem Passwort oder ungültiger Datei */
+  async decryptBackup(password, blob) {
+    if (!Number.isInteger(blob.iter) || blob.iter < 1 || blob.iter > 2000000) throw new Error('Ungültige Backup-Datei');
+    const key = await this.deriveKey(password, b64dec(blob.salt), blob.iter);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64dec(blob.iv) }, key, b64dec(blob.data));
+    return new TextDecoder().decode(plain);
   }
 }
 
 /* ---------- 4. DiaryStore (Einträge verwalten) ---------- */
 
 class DiaryStore {
-  constructor(repository) {
-    this.repo = repository;
-    this.entries = repository.load();
-    this._catalog = null; // Cache der bekannten Ereignisse
+  constructor() {
+    this.entries = {};
+    this.vault = null;
+    this._catalog = null;     // Cache der bekannten Ereignisse
+    this._timer = null;
+    this._chain = Promise.resolve();
+    this.dirty = false;
+    this.onError = null;
+  }
+
+  /** Nach dem Entsperren: Daten und Tresor verbinden */
+  attach(vault, entries) { this.vault = vault; this.entries = entries; this._catalog = null; this.dirty = false; }
+  /** Beim Sperren: Daten aus dem Speicher entfernen */
+  detach() { clearTimeout(this._timer); this.vault = null; this.entries = {}; this._catalog = null; this.dirty = false; }
+
+  /** Speichern (leicht verzögert, damit Tippen nicht ständig verschlüsselt) */
+  _persist() {
+    this.dirty = true;
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this.flush(), 250);
+  }
+  /** Sofort speichern; gibt ein Promise zurück, das fertig ist, wenn alles geschrieben wurde */
+  flush() {
+    clearTimeout(this._timer);
+    if (!this.vault || !this.dirty) return this._chain;
+    this.dirty = false;
+    const json = JSON.stringify(this.entries);
+    const vault = this.vault;
+    this._chain = this._chain
+      .then(() => vault.save(json))
+      .catch(e => { if (this.onError) this.onError(e); });
+    return this._chain;
   }
 
   /** Eintrag eines Tages (leere Vorlage, falls keiner existiert) */
-  get(key) {
-    return this.entries[key] || { mood: null, events: [], note: '' };
-  }
+  get(key) { return this.entries[key] || { mood: null, events: [], note: '' }; }
   has(key) { return Object.prototype.hasOwnProperty.call(this.entries, key); }
   /** Alle Tage mit Eintrag, aufsteigend sortiert */
   keys() { return Object.keys(this.entries).sort(); }
@@ -351,12 +620,10 @@ class DiaryStore {
     if (e.mood == null && e.events.length === 0 && !e.note.trim()) delete this.entries[key];
     else this.entries[key] = e;
     this._catalog = null;
-    this.repo.save(this.entries);
+    this._persist();
   }
 
-  toggleMood(key, value) {
-    this.update(key, { mood: this.get(key).mood === value ? null : value });
-  }
+  toggleMood(key, value) { this.update(key, { mood: this.get(key).mood === value ? null : value }); }
   setNote(key, text) { this.update(key, { note: text }); }
 
   /** Ereignis hinzufügen; vorhandene Schreibweise wird übernommen, damit Statistiken sauber zählen */
@@ -372,6 +639,58 @@ class DiaryStore {
   }
   removeEvent(key, title) {
     this.update(key, { events: this.get(key).events.filter(t => t !== title) });
+  }
+
+  /** Ereignis an Position index um delta (-1 = hoch, +1 = runter) verschieben */
+  moveEvent(key, index, delta) {
+    const events = [...this.get(key).events];
+    const target = index + delta;
+    if (target < 0 || target >= events.length) return;
+    [events[index], events[target]] = [events[target], events[index]];
+    this.update(key, { events });
+  }
+
+  /** An wie vielen ANDEREN Tagen kommt dieses Ereignis vor? */
+  otherDaysWith(key, title) {
+    const n = norm(title);
+    return this.keys().filter(k => k !== key && this.entries[k].events.some(t => norm(t) === n)).length;
+  }
+
+  /**
+   * Ereignis umbenennen. Mit everywhere=true wird es an allen Tagen umbenannt.
+   * Gibt false zurück, wenn der neue Name an diesem Tag schon existiert.
+   */
+  renameEvent(key, oldTitle, newTitle, everywhere = false) {
+    newTitle = newTitle.trim().replace(/\s+/g, ' ');
+    if (!newTitle) return false;
+    // Gibt es den neuen Namen schon als anderes Ereignis? Dann dessen Schreibweise übernehmen.
+    const known = this.eventCatalog().find(x => x.norm === norm(newTitle) && x.norm !== norm(oldTitle));
+    if (known) newTitle = known.title;
+
+    const entry = this.get(key);
+    const idx = entry.events.indexOf(oldTitle);
+    if (idx < 0) return false;
+    if (entry.events.some((t, i) => i !== idx && norm(t) === norm(newTitle))) return false;
+
+    const events = [...entry.events];
+    events[idx] = newTitle;
+    this.update(key, { events });
+
+    if (everywhere) {
+      const oldNorm = norm(oldTitle);
+      for (const k of this.keys()) {
+        if (k === key) continue;
+        const list = this.entries[k].events;
+        if (!list.some(t => norm(t) === oldNorm)) continue;
+        const hasNew = list.some(t => norm(t) === norm(newTitle));
+        this.entries[k].events = hasNew
+          ? list.filter(t => norm(t) !== oldNorm)
+          : list.map(t => (norm(t) === oldNorm ? newTitle : t));
+      }
+      this._catalog = null;
+      this._persist();
+    }
+    return true;
   }
 
   /** Alle bisher verwendeten Ereignisse mit Häufigkeit, sortiert nach Häufigkeit und Aktualität */
@@ -413,11 +732,11 @@ class DiaryStore {
       count++;
     }
     this._catalog = null;
-    this.repo.save(this.entries);
+    this._persist();
     return count;
   }
 
-  clearAll() { this.entries = {}; this._catalog = null; this.repo.save(this.entries); }
+  clearAll() { this.entries = {}; this._catalog = null; this._persist(); }
 }
 
 /* ---------- 5. Statistics ---------- */
@@ -548,36 +867,102 @@ class Exporter {
 
 /* ---------- 7. Views ---------- */
 
-/** Tagesansicht: Datum, Stimmung, Ereignisse (mit Vorauswahl), Notiz, Rückblick */
+/**
+ * Startseite: Monatskalender + Tagesansicht
+ * (Stimmung, Ereignisse mit Vorauswahl/Bearbeiten/Sortieren, Notiz, Rückblick)
+ */
 class DayView {
-  constructor(app) { this.app = app; }
+  constructor(app) {
+    this.app = app;
+    this.calOpen = true;     // Kalender aufgeklappt?
+    this.editMode = false;   // Ereignisse bearbeiten/sortieren?
+    this.editing = null;     // Index des Ereignisses, das gerade umbenannt wird
+  }
   get store() { return this.app.store; }
   get key() { return this.app.currentDate; }
 
   render(container) {
+    this.calMonth = this.key.slice(0, 7);
+    this.editMode = false;
+    this.editing = null;
+    this.calBox = h('div', { class: 'card' });
+    this.dayBox = h('div');
+    mount(container, h('h1', {}, 'Tagebuch'), this.calBox, this.dayBox);
+    this.renderCalendar();
+    this.renderDay();
+  }
+
+  /** Anderen Tag auswählen (Kalender und Tagesbereich werden neu gezeichnet) */
+  select(key) {
+    this.app.currentDate = key;
+    this.calMonth = key.slice(0, 7);
+    this.editMode = false;
+    this.editing = null;
+    this.renderCalendar();
+    this.renderDay();
+  }
+
+  /* ----- Monatskalender ----- */
+
+  renderCalendar() {
+    const store = this.store;
+    const today = DateUtil.today();
+    const sel = this.key;
+    const [y, m] = this.calMonth.split('-').map(Number);
+
+    const head = h('div', { class: 'cal-head' },
+      h('div', { class: 'cal-title' }, `${MONTHS[m - 1]} `, h('span', { class: 'yr' }, String(y))),
+      h('div', { class: 'cal-nav' },
+        h('button', { class: 'pill', type: 'button', onclick: () => this.select(DateUtil.today()) }, 'Heute'),
+        h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Vorheriger Monat',
+          onclick: () => { this.calMonth = DateUtil.shiftMonthKey(this.calMonth, -1); this.renderCalendar(); } }, icon('left')),
+        h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Nächster Monat',
+          onclick: () => { this.calMonth = DateUtil.shiftMonthKey(this.calMonth, 1); this.renderCalendar(); } }, icon('right')),
+        h('button', { class: 'iconbtn', type: 'button', 'aria-label': this.calOpen ? 'Kalender einklappen' : 'Kalender ausklappen',
+          onclick: () => { this.calOpen = !this.calOpen; this.renderCalendar(); } }, icon(this.calOpen ? 'up' : 'down'))));
+
+    const parts = [head];
+    if (this.calOpen) {
+      const grid = h('div', { class: 'cal-grid' }, ...WEEKDAYS_MON.map(w => h('div', { class: 'cal-wd' }, w)));
+      const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7; // Montag = 0
+      for (let i = 0; i < offset; i++) grid.append(h('div'));
+      for (let d = 1; d <= DateUtil.daysInMonth(y, m); d++) {
+        const k = `${y}-${DateUtil.pad(m)}-${DateUtil.pad(d)}`;
+        const has = store.has(k);
+        const e = store.get(k);
+        let cls = 'cal-day';
+        if (has) cls += e.mood ? ' mood' : ' has';
+        if (k === today) cls += ' today';
+        if (k === sel) cls += ' sel';
+        grid.append(h('button', {
+          type: 'button', class: cls, style: e.mood ? `--c:${moodColor(e.mood)}` : '',
+          'aria-label': DateUtil.long(k), onclick: () => this.select(k),
+        }, String(d), e.events.length ? h('span', { class: 'pip' }) : null));
+      }
+      parts.push(grid);
+    }
+    this.calBox.replaceChildren(...parts);
+  }
+
+  /* ----- Tagesbereich ----- */
+
+  renderDay() {
     const key = this.key;
 
-    // --- Datumsnavigation ---
-    const dateInput = h('input', {
-      type: 'date', value: key,
-      onchange: e => { if (e.target.value) this.goTo(e.target.value); },
-    });
-    const nav = h('div', { class: 'datenav' },
-      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Vorheriger Tag', onclick: () => this.goTo(DateUtil.addDays(key, -1)) }, '‹'),
-      dateInput,
-      h('button', { class: 'iconbtn', type: 'button', 'aria-label': 'Nächster Tag', onclick: () => this.goTo(DateUtil.addDays(key, 1)) }, '›'),
-    );
-    const weekday = h('div', { class: 'weekday' }, DateUtil.long(key));
-    const todayBtn = key !== DateUtil.today()
-      ? h('button', { class: 'btn secondary block', type: 'button', onclick: () => this.goTo(DateUtil.today()) }, 'Zu heute springen')
-      : null;
+    // Kopf mit Datum
+    const head = h('div', { class: 'day-head' },
+      h('div', { class: 'rel' }, DateUtil.relative(key)),
+      h('div', { class: 'dl' }, DateUtil.long(key)));
 
-    // --- Stimmung ---
+    // Stimmung
     this.moodBox = h('div', { class: 'moods' });
     const moodCard = h('div', { class: 'card' }, h('h2', {}, 'Stimmung des Tages'), this.moodBox);
 
-    // --- Ereignisse ---
+    // Ereignisse
     this.eventList = h('div');
+    this.editBtn = h('button', { class: 'pill', type: 'button', onclick: () => {
+      this.editMode = !this.editMode; this.editing = null; this.refreshEvents();
+    } });
     this.input = h('input', {
       type: 'text', placeholder: 'Ereignis / Termin hinzufügen …',
       enterkeyhint: 'done', autocomplete: 'off', autocapitalize: 'sentences',
@@ -588,49 +973,100 @@ class DayView {
       h('div', { class: 'hint' }, 'Schon mal eingetragen – antippen zum Hinzufügen:'),
       this.chipBox);
     const form = h('form', { class: 'addrow', onsubmit: e => { e.preventDefault(); this.addEvent(this.input.value); } },
-      this.input, h('button', { class: 'btn', type: 'submit', 'aria-label': 'Hinzufügen' }, '+'));
-    const eventCard = h('div', { class: 'card' }, h('h2', {}, 'Ereignisse & Termine'), this.eventList, form, this.chipWrap);
+      this.input, h('button', { class: 'btn', type: 'submit', 'aria-label': 'Hinzufügen' }, icon('plus')));
+    const eventCard = h('div', { class: 'card' },
+      h('div', { class: 'cardhead' }, h('h2', {}, 'Ereignisse & Termine'), this.editBtn),
+      this.eventList, form, this.chipWrap);
 
-    // --- Notiz ---
+    // Notiz
     const note = h('textarea', { placeholder: 'Was ist passiert? Gedanken, Notizen …' });
     note.value = this.store.get(key).note;
-    note.addEventListener('input', () => this.store.setNote(key, note.value));
+    note.addEventListener('input', () => {
+      const had = this.store.has(key);
+      this.store.setNote(key, note.value);
+      if (had !== this.store.has(key)) this.renderCalendar(); // Kalender nur aktualisieren, wenn sich der Tagesstatus ändert
+    });
     const noteCard = h('div', { class: 'card' }, h('h2', {}, 'Notiz'), note);
 
-    container.append(nav, weekday, todayBtn, moodCard, eventCard, noteCard, this.buildRecall());
+    this.dayBox.replaceChildren(head, moodCard, eventCard, noteCard, this.buildRecall());
     this.refreshMood();
     this.refreshEvents();
   }
 
-  goTo(key) {
-    this.app.currentDate = key;
-    this.app.render();
-    window.scrollTo(0, 0);
-  }
-
-  /** Stimmungs-Buttons (neu zeichnen, ohne die Seite neu aufzubauen) */
+  /** Stimmungs-Kacheln (neu zeichnen, ohne die Seite neu aufzubauen) */
   refreshMood() {
     const current = this.store.get(this.key).mood;
+    this.moodBox.className = 'moods' + (current ? ' has-sel' : '');
     this.moodBox.replaceChildren(...MOODS.map(m => h('button', {
       type: 'button',
       class: 'mood' + (current === m.value ? ' sel' : ''),
       style: `--c:${moodColor(m.value)}`,
+      'aria-label': m.label,
       'aria-pressed': String(current === m.value),
-      onclick: () => { this.store.toggleMood(this.key, m.value); this.refreshMood(); },
-    }, h('span', { class: 'e' }, m.emoji), m.label)));
+      onclick: () => {
+        this.store.toggleMood(this.key, m.value);
+        this.refreshMood();
+        this.renderCalendar();
+      },
+    }, h('span', { class: 'sw' }, icon('check')), m.label)));
   }
 
   /** Liste der Ereignisse dieses Tages */
   refreshEvents() {
     const events = this.store.get(this.key).events;
-    this.eventList.replaceChildren(...events.map(t => h('div', { class: 'eventrow' },
-      h('span', {}, t),
-      h('button', {
-        class: 'x', type: 'button', 'aria-label': `${t} entfernen`,
-        onclick: () => { this.store.removeEvent(this.key, t); this.refreshEvents(); },
-      }, '×'))));
+    this.editBtn.hidden = events.length === 0;
+    this.editBtn.textContent = this.editMode ? 'Fertig' : 'Bearbeiten';
+    this.eventList.replaceChildren(...events.map((t, i) => this.buildEventRow(t, i, events.length)));
     if (!events.length) this.eventList.append(h('div', { class: 'hint' }, 'Noch keine Ereignisse an diesem Tag.'));
     this.refreshSuggestions();
+  }
+
+  /** Eine Zeile der Ereignisliste (normal, im Bearbeiten-Modus oder beim Umbenennen) */
+  buildEventRow(title, index, total) {
+    const key = this.key;
+
+    // Umbenennen: Textfeld mit Speichern/Abbrechen
+    if (this.editing === index) {
+      const inp = h('input', { type: 'text', value: title, autocapitalize: 'sentences', enterkeyhint: 'done' });
+      const save = () => this.commitEdit(title, inp.value);
+      const cancel = () => { this.editing = null; this.refreshEvents(); };
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); save(); }
+        else if (e.key === 'Escape') cancel();
+      });
+      setTimeout(() => { inp.focus(); inp.select(); }, 0);
+      return h('div', { class: 'eventrow' }, inp,
+        h('div', { class: 'eact' },
+          h('button', { class: 'ibtn ok', type: 'button', 'aria-label': 'Speichern', onclick: save }, icon('check')),
+          h('button', { class: 'ibtn', type: 'button', 'aria-label': 'Abbrechen', onclick: cancel }, icon('x'))));
+    }
+
+    // Normale Zeile; im Bearbeiten-Modus mit Buttons zum Sortieren, Umbenennen und Löschen
+    const actions = this.editMode ? [
+      h('button', { class: 'ibtn', type: 'button', 'aria-label': 'Nach oben', disabled: index === 0,
+        onclick: () => { this.store.moveEvent(key, index, -1); this.refreshEvents(); } }, icon('up')),
+      h('button', { class: 'ibtn', type: 'button', 'aria-label': 'Nach unten', disabled: index === total - 1,
+        onclick: () => { this.store.moveEvent(key, index, 1); this.refreshEvents(); } }, icon('down')),
+      h('button', { class: 'ibtn', type: 'button', 'aria-label': 'Umbenennen',
+        onclick: () => { this.editing = index; this.refreshEvents(); } }, icon('edit')),
+      h('button', { class: 'ibtn del', type: 'button', 'aria-label': `${title} entfernen`,
+        onclick: () => { this.store.removeEvent(key, title); this.refreshEvents(); this.renderCalendar(); } }, icon('x')),
+    ] : [];
+    return h('div', { class: 'eventrow' }, h('span', { class: 'etxt' }, title), h('div', { class: 'eact' }, actions));
+  }
+
+  /** Umbenennung speichern (optional an allen Tagen) */
+  commitEdit(oldTitle, newText) {
+    const nt = newText.trim().replace(/\s+/g, ' ');
+    if (!nt || nt === oldTitle) { this.editing = null; this.refreshEvents(); return; }
+    const others = this.store.otherDaysWith(this.key, oldTitle);
+    let everywhere = false;
+    if (others > 0) {
+      everywhere = confirm(`„${oldTitle}“ kommt noch an ${others} weiteren ${others === 1 ? 'Tag' : 'Tagen'} vor.\nDort ebenfalls in „${nt}“ umbenennen?`);
+    }
+    if (!this.store.renameEvent(this.key, oldTitle, nt, everywhere)) alert('Dieses Ereignis gibt es an diesem Tag schon.');
+    this.editing = null;
+    this.refreshEvents();
   }
 
   /** Interaktive Vorauswahl bereits eingetragener Ereignisse (filtert beim Tippen) */
@@ -646,6 +1082,7 @@ class DayView {
     this.store.addEvent(this.key, title);
     this.input.value = '';
     this.refreshEvents();
+    this.renderCalendar();
   }
 
   /** Rückblick: gleicher Tag vor 1 Monat und vor 1, 2, 3 … Jahren */
@@ -667,10 +1104,10 @@ class DayView {
     for (const { label, k } of items) {
       const e = this.store.get(k);
       const mood = MOODS.find(m => m.value === e.mood);
-      card.append(h('button', { class: 'recall', type: 'button', onclick: () => this.goTo(k) },
+      card.append(h('button', { class: 'recall', type: 'button',
+        onclick: () => { this.select(k); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         h('div', { class: 'when' }, `${label} · ${DateUtil.short(k)}`),
-        h('div', {}, h('span', { class: 'dot', style: `background:${moodColor(e.mood)}` }),
-          mood ? `${mood.emoji} ${mood.label}` : 'Keine Stimmung'),
+        h('div', { style: 'font-weight:700' }, swatch(e.mood), mood ? mood.label : 'Keine Stimmung'),
         e.events.length ? h('div', {}, e.events.join(' · ')) : null,
         e.note ? h('div', { class: 's' }, truncate(e.note, 140)) : null));
     }
@@ -686,7 +1123,7 @@ class ListView {
     const search = h('input', { type: 'search', placeholder: 'Suchen in Ereignissen und Notizen …', value: this.query });
     search.addEventListener('input', () => { this.query = search.value; this.refresh(); });
     this.listBox = h('div');
-    container.append(h('h1', {}, 'Verlauf'), h('div', { class: 'card' }, search), this.listBox);
+    mount(container, h('h1', {}, 'Verlauf'), h('div', { class: 'card', style: 'padding:12px' }, search), this.listBox);
     this.refresh();
   }
 
@@ -701,7 +1138,7 @@ class ListView {
 
     this.listBox.replaceChildren();
     if (!keys.length) {
-      this.listBox.append(h('div', { class: 'card hint' }, q ? 'Nichts gefunden.' : 'Noch keine Einträge. Starte im Tab „Tag“.'));
+      this.listBox.append(h('div', { class: 'card hint' }, q ? 'Nichts gefunden.' : 'Noch keine Einträge. Starte im Tab „Tagebuch“.'));
       return;
     }
 
@@ -710,18 +1147,19 @@ class ListView {
     for (const k of keys) {
       if (k.slice(0, 7) !== month) {
         month = k.slice(0, 7);
-        this.listBox.append(h('h2', { style: 'margin:14px 4px 8px' }, `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`));
-        card = h('div', { class: 'card', style: 'padding:4px 14px' });
+        this.listBox.append(h('h2', { class: 'mh' }, `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`));
+        card = h('div', { class: 'card', style: 'padding:4px 16px' });
         this.listBox.append(card);
       }
       const e = store.get(k);
       const mood = MOODS.find(m => m.value === e.mood);
       const text = e.events.length ? e.events.join(' · ') : (mood ? mood.label : 'Notiz');
       card.append(h('button', { class: 'row', type: 'button', onclick: () => this.app.openDay(k) },
-        h('div', { class: 'rd' }, h('div', { class: 'rdn' }, DateUtil.day(k)), h('div', { class: 'rdw' }, DateUtil.weekdayShort(k))),
+        h('div', { class: 'rd' + (e.mood ? ' m' : ''), style: `--c:${moodColor(e.mood)}` },
+          h('div', { class: 'rdn' }, DateUtil.day(k)), h('div', { class: 'rdw' }, DateUtil.weekdayShort(k))),
         h('div', { class: 'rb' },
-          h('div', {}, h('span', { class: 'dot', style: `background:${moodColor(e.mood)}` }), text),
-          e.note ? h('div', { class: 's' }, truncate(e.note, 110)) : null)));
+          h('div', {}, text),
+          e.note ? h('div', { class: 's', style: 'font-weight:500' }, truncate(e.note, 110)) : null)));
     }
   }
 }
@@ -732,7 +1170,7 @@ class TilesView {
 
   render(container) {
     const today = DateUtil.today();
-    container.append(h('h1', {}, 'Kacheln'), this.buildLegend());
+    mount(container, h('h1', {}, 'Kacheln'), this.buildLegend());
 
     // Alle Jahre mit Einträgen + aktuelles Jahr, neueste zuerst
     const years = new Set(this.app.store.keys().map(k => Number(k.slice(0, 4))));
@@ -741,9 +1179,9 @@ class TilesView {
   }
 
   buildLegend() {
-    const item = (color, text) => h('span', {}, h('span', { class: 'dot', style: `background:${color}` }), text);
+    const item = (color, text) => h('span', {}, h('span', { class: 'swatch', style: `background:${color}` }), text);
     return h('div', { class: 'card legend' },
-      ...MOODS.map(m => item(moodColor(m.value), `${m.emoji} ${m.label}`)),
+      ...MOODS.map(m => item(moodColor(m.value), m.label)),
       item('var(--partial)', 'Eintrag ohne Stimmung'),
       item('var(--none)', 'Kein Eintrag'));
   }
@@ -792,7 +1230,7 @@ class StatsView {
 
     const select = h('select', { onchange: e => { this.year = e.target.value; this.app.render(); } },
       ...['all', ...years.map(String)].map(v => h('option', { value: v, selected: v === this.year }, v === 'all' ? 'Alle Jahre' : v)));
-    container.append(h('h1', {}, 'Statistik'), h('div', { class: 'card' }, h('h2', {}, 'Zeitraum'), select));
+    mount(container, h('h1', {}, 'Statistik'), h('div', { class: 'card' }, h('h2', {}, 'Zeitraum'), select));
 
     container.append(this.buildMoodCard(stats.moodStats(yr)));
     container.append(this.buildEventsCard(stats.eventStats(yr), yr));
@@ -801,10 +1239,10 @@ class StatsView {
   buildMoodCard(ms) {
     const card = h('div', { class: 'card' }, h('h2', {}, 'Stimmung'));
     if (!ms.total) { card.append(h('div', { class: 'hint' }, 'Noch keine Stimmungen im Zeitraum.')); return card; }
-    card.append(h('div', { style: 'margin-bottom:6px' }, `${ms.total} Tage mit Stimmung · Ø `, h('b', {}, `${fmt1(ms.avg)} von 5`)));
+    card.append(h('div', { style: 'margin-bottom:8px' }, `${ms.total} Tage mit Stimmung · Ø `, h('b', {}, `${fmt1(ms.avg)} von 5`)));
     const max = Math.max(...ms.counts, 1);
     MOODS.forEach((m, i) => card.append(h('div', { class: 'bar' },
-      h('span', { class: 'lbl' }, m.emoji),
+      h('span', { class: 'lbl' }, swatch(m.value), m.label),
       h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(ms.counts[i] / max) * 100}%;background:${moodColor(m.value)}` })),
       h('span', { class: 'val' }, String(ms.counts[i])))));
     return card;
@@ -863,7 +1301,7 @@ class StatsView {
   }
 }
 
-/** Mehr: Export, Backup, Import, Infos */
+/** Mehr: Sicherheit, Export, Backup, Import, Infos */
 class MoreView {
   constructor(app) { this.app = app; }
 
@@ -881,15 +1319,31 @@ class MoreView {
         onclick: () => Exporter.deliver(`tagebuch-ereignisse-${stamp}.csv`, Exporter.eventsCsv(store), 'text/csv') }, 'Eine Zeile pro Ereignis'),
       h('div', { class: 'hint' }, 'Auf dem iPhone öffnet sich das Teilen-Menü, z. B. „In Dateien sichern“.'));
 
-    // --- Backup ---
+    // --- Backup (verschlüsselt) ---
+    const bpw = h('input', { type: 'password', placeholder: 'Backup-Passwort', autocomplete: 'off' });
+    const bpw2 = h('input', { type: 'password', placeholder: 'Passwort wiederholen (nur beim Speichern)', autocomplete: 'off' });
+    const bmsg = h('div', { class: 'hint', style: 'margin-bottom:10px' });
     const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
-    fileInput.addEventListener('change', () => { if (fileInput.files[0]) this.importFile(fileInput.files[0]); });
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files[0];
+      fileInput.value = '';
+      if (file) bmsg.textContent = await this.importFile(file, bpw.value);
+    });
+    const saveBackup = async () => {
+      if (bpw.value.length < 6) { bmsg.textContent = 'Das Backup-Passwort braucht mindestens 6 Zeichen.'; return; }
+      if (bpw.value !== bpw2.value) { bmsg.textContent = 'Die Passwörter stimmen nicht überein.'; return; }
+      bmsg.textContent = 'Verschlüssele …';
+      const text = await this.app.vault.encryptBackup(bpw.value, Exporter.backupJson(store));
+      await Exporter.deliver(`tagebuch-backup-${stamp}.json`, text, 'application/json');
+      bmsg.textContent = 'Verschlüsseltes Backup erstellt.';
+    };
     const backupCard = h('div', { class: 'card' },
-      h('h2', {}, 'Backup'),
-      h('div', { class: 'hint', style: 'margin-bottom:10px' },
-        'Deine Daten liegen nur auf diesem Gerät (im Browser). Sichere sie regelmäßig als Backup.'),
-      h('button', { class: 'btn block', type: 'button',
-        onclick: () => Exporter.deliver(`tagebuch-backup-${stamp}.json`, Exporter.backupJson(store), 'application/json') }, 'Backup speichern (JSON)'),
+      h('h2', {}, 'Backup (verschlüsselt)'),
+      h('div', { class: 'hint', style: 'margin-bottom:12px' },
+        'Das Backup wird mit einem eigenen Passwort verschlüsselt. Ohne dieses Passwort lässt es sich nicht öffnen – merke es dir gut.'),
+      h('div', { class: 'stack' }, bpw, bpw2),
+      bmsg,
+      h('button', { class: 'btn block', type: 'button', onclick: saveBackup }, 'Backup speichern'),
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => fileInput.click() }, 'Backup einspielen'),
       fileInput);
 
@@ -897,22 +1351,60 @@ class MoreView {
     const infoCard = h('div', { class: 'card' },
       h('h2', {}, 'Info'),
       h('div', {}, `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} eingetragen`),
-      h('div', { class: 'hint', style: 'margin:8px 0 14px' },
+      h('div', { class: 'hint', style: 'margin:8px 0 16px' },
         'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
-      h('button', { class: 'btn danger block', type: 'button', onclick: () => this.clearAll() }, 'Alle Daten löschen'));
+      h('button', { class: 'btn danger block', type: 'button', onclick: () => this.clearAll() }, 'Alle Einträge löschen'));
 
-    container.append(h('h1', {}, 'Mehr'), exportCard, backupCard, infoCard);
+    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), exportCard, backupCard, infoCard);
   }
 
-  async importFile(file) {
+  /** Passwortschutz: automatische Sperre, sofort sperren, Passwort ändern */
+  buildSecurityCard() {
+    const delaySel = h('select', { onchange: e => this.app.setLockDelay(Number(e.target.value)) },
+      ...LOCK_OPTIONS.map(o => h('option', { value: String(o.secs), selected: o.secs === this.app.lockDelay }, o.label)));
+
+    const cur = h('input', { type: 'password', placeholder: 'Aktuelles Passwort', autocomplete: 'current-password' });
+    const n1 = h('input', { type: 'password', placeholder: 'Neues Passwort', autocomplete: 'new-password' });
+    const n2 = h('input', { type: 'password', placeholder: 'Neues Passwort wiederholen', autocomplete: 'new-password' });
+    const msg = h('div', { class: 'hint', style: 'margin-bottom:10px' });
+    const form = h('form', { class: 'stack', onsubmit: async e => {
+      e.preventDefault();
+      msg.textContent = '';
+      if (!(await this.app.vault.verify(cur.value))) { msg.textContent = 'Das aktuelle Passwort ist falsch.'; return; }
+      if (n1.value.length < 6) { msg.textContent = 'Das neue Passwort braucht mindestens 6 Zeichen.'; return; }
+      if (n1.value !== n2.value) { msg.textContent = 'Die neuen Passwörter stimmen nicht überein.'; return; }
+      await this.app.store.flush();
+      await this.app.vault.changePassword(n1.value, JSON.stringify(this.app.store.entries));
+      cur.value = n1.value = n2.value = '';
+      alert('Passwort geändert.');
+    } },
+      cur, n1, n2, msg, h('button', { class: 'btn secondary block', type: 'submit' }, 'Passwort ändern'));
+
+    return h('div', { class: 'card' },
+      h('h2', {}, 'Passwortschutz'),
+      h('button', { class: 'btn block', type: 'button', onclick: () => this.app.lockNow() }, 'Jetzt sperren'),
+      h('div', { class: 'hint', style: 'margin:6px 0 6px' }, 'Automatisch sperren:'),
+      h('div', { class: 'stack' }, delaySel),
+      form,
+      h('div', { class: 'hint' }, 'Passwort vergessen = Daten nicht wiederherstellbar (außer über ein Backup).'));
+  }
+
+  /** Backup einspielen (verschlüsselt oder altes unverschlüsseltes). Gibt eine Statusmeldung zurück. */
+  async importFile(file, password) {
     try {
-      const data = JSON.parse(await file.text());
-      if (!confirm('Backup einspielen? Einträge für gleiche Tage werden überschrieben.')) return;
+      let data = JSON.parse(await file.text());
+      if (data && data.format === 'tagebuch-backup') {
+        if (!password) return 'Das Backup ist verschlüsselt. Bitte oben das Backup-Passwort eingeben und die Datei erneut wählen.';
+        try { data = JSON.parse(await this.app.vault.decryptBackup(password, data)); }
+        catch (e) { return 'Falsches Backup-Passwort oder beschädigte Datei.'; }
+      }
+      if (!confirm('Backup einspielen? Einträge für gleiche Tage werden überschrieben.')) return '';
       const n = this.app.store.importData(data);
       alert(`${n} Tage importiert.`);
       this.app.render();
+      return '';
     } catch (e) {
-      alert('Die Datei konnte nicht gelesen werden.');
+      return 'Die Datei konnte nicht gelesen werden.';
     }
   }
 
@@ -924,20 +1416,99 @@ class MoreView {
   }
 }
 
-/* ---------- 8. App (Navigation & Start) ---------- */
+/* ---------- 8. LockScreen (Einrichten / Entsperren) ---------- */
+
+class LockScreen {
+  constructor(app) { this.app = app; this.el = document.getElementById('lock'); }
+
+  /** mode: 'setup' (erstes Passwort festlegen) oder 'unlock' */
+  show(mode) {
+    const setup = mode === 'setup';
+    const legacy = setup && this.app.hasLegacy();
+
+    const pw = h('input', {
+      type: 'password', placeholder: setup ? 'Passwort wählen (mind. 6 Zeichen)' : 'Passwort',
+      autocomplete: setup ? 'new-password' : 'current-password', enterkeyhint: setup ? 'next' : 'go',
+    });
+    const pw2 = setup ? h('input', { type: 'password', placeholder: 'Passwort wiederholen', autocomplete: 'new-password', enterkeyhint: 'go' }) : null;
+    const err = h('div', { class: 'err', role: 'alert' });
+    const btn = h('button', { class: 'btn block', type: 'submit' }, setup ? 'Passwort festlegen' : 'Entsperren');
+    const label = btn.textContent;
+
+    const submit = async e => {
+      e.preventDefault();
+      err.textContent = '';
+      btn.disabled = true;
+      btn.textContent = 'Einen Moment …';
+      try {
+        if (setup) {
+          if (pw.value.length < 6) throw new Error('Das Passwort braucht mindestens 6 Zeichen.');
+          if (pw.value !== pw2.value) throw new Error('Die Passwörter stimmen nicht überein.');
+          const existing = this.app.readLegacy();           // alte, unverschlüsselte Einträge übernehmen
+          await this.app.vault.create(pw.value, JSON.stringify(existing));
+          this.app.clearLegacy();                           // unverschlüsselte Kopie entfernen
+          await this.app.startSession(existing);
+        } else {
+          let json;
+          try { json = await this.app.vault.unlock(pw.value); }
+          catch (ex) { throw new Error('Falsches Passwort.'); }
+          await this.app.startSession(JSON.parse(json));
+        }
+      } catch (ex) {
+        err.textContent = ex.message || 'Das hat nicht geklappt.';
+        btn.disabled = false;
+        btn.textContent = label;
+        pw.value = ''; if (pw2) pw2.value = '';
+        pw.focus();
+      }
+    };
+
+    this.el.replaceChildren(h('form', { class: 'lock-card', onsubmit: submit },
+      h('div', { class: 'lock-logo' }, icon('lock')),
+      h('h1', {}, 'Tagebuch'),
+      h('p', {}, setup
+        ? 'Lege ein Passwort fest. Deine Einträge werden damit verschlüsselt auf diesem Gerät gespeichert.' + (legacy ? ' Vorhandene Einträge werden übernommen.' : '')
+        : 'Gib dein Passwort ein, um das Tagebuch zu öffnen.'),
+      pw, pw2, err, btn));
+    this.el.hidden = false;
+    document.body.classList.add('locked');
+  }
+
+  showMessage(text) {
+    this.el.replaceChildren(h('div', { class: 'lock-card' },
+      h('div', { class: 'lock-logo' }, icon('lock')), h('h1', {}, 'Tagebuch'), h('p', {}, text)));
+    this.el.hidden = false;
+    document.body.classList.add('locked');
+  }
+
+  hide() {
+    this.el.hidden = true;
+    this.el.replaceChildren();
+    document.body.classList.remove('locked');
+  }
+}
+
+/* ---------- 9. App (Navigation, Sperren, Start) ---------- */
 
 class App {
   constructor() {
-    this.store = new DiaryStore(new Repository());
+    this.store = new DiaryStore();
+    this.vault = new Vault();
     this.stats = new Statistics(this.store);
+    this.lockScreen = new LockScreen(this);
     this.currentDate = DateUtil.today();
     this.tab = 'day';
+    this.hiddenAt = null;
+    this.saveErrorShown = false;
+    const saved = localStorage.getItem('tagebuch.lockDelay');
+    this.lockDelay = saved !== null && !isNaN(Number(saved)) ? Number(saved) : 60;
+
     this.tabs = [
-      { id: 'day',   label: 'Tag',      icon: '📝' },
-      { id: 'list',  label: 'Verlauf',  icon: '📖' },
-      { id: 'tiles', label: 'Kacheln',  icon: '🟩' },
-      { id: 'stats', label: 'Statistik', icon: '📊' },
-      { id: 'more',  label: 'Mehr',     icon: '⚙️' },
+      { id: 'day',   label: 'Tagebuch', icon: 'day' },
+      { id: 'list',  label: 'Verlauf',  icon: 'list' },
+      { id: 'tiles', label: 'Kacheln',  icon: 'tiles' },
+      { id: 'stats', label: 'Statistik', icon: 'stats' },
+      { id: 'more',  label: 'Mehr',     icon: 'more' },
     ];
     this.views = {
       day: new DayView(this), list: new ListView(this), tiles: new TilesView(this),
@@ -945,26 +1516,85 @@ class App {
     };
     this.viewEl = document.getElementById('view');
     this.tabEl = document.getElementById('tabbar');
+
+    this.store.onError = () => {
+      if (this.saveErrorShown) return;
+      this.saveErrorShown = true;
+      alert('Speichern fehlgeschlagen (ist der Speicher voll?). Bitte mach ein Backup.');
+    };
   }
 
-  init() {
+  /** Start: Tabs aufbauen und je nach Zustand Einrichten oder Entsperren zeigen */
+  boot() {
     this.tabEl.replaceChildren(...this.tabs.map(t => h('button', {
       type: 'button', 'data-tab': t.id, onclick: () => this.go(t.id, true),
-    }, h('span', { class: 'ico' }, t.icon), t.label)));
-    this.render();
-    // Browser bitten, die Daten nicht automatisch zu löschen (falls unterstützt)
+    }, icon(t.icon), t.label)));
+
+    if (!Vault.available()) {
+      this.lockScreen.showMessage('Dieser Browser unterstützt keine Verschlüsselung. Bitte die App über https (GitHub Pages) öffnen.');
+      return;
+    }
+    this.lockScreen.show(this.vault.exists() ? 'unlock' : 'setup');
+
+    // Automatisch sperren, wenn die App länger im Hintergrund war; beim Verlassen speichern
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        this.hiddenAt = Date.now();
+        this.store.flush();
+      } else if (this.vault.unlocked && this.hiddenAt !== null) {
+        const secs = (Date.now() - this.hiddenAt) / 1000;
+        this.hiddenAt = null;
+        if (this.lockDelay >= 0 && secs >= this.lockDelay) this.lockNow();
+      }
+    });
+    window.addEventListener('pagehide', () => this.store.flush());
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
 
-  /** Tab wechseln; beim Wechsel zum Tab "Tag" über die Leiste geht es zu heute */
+  /** Nach erfolgreichem Entsperren/Einrichten */
+  async startSession(entries) {
+    this.store.attach(this.vault, entries && typeof entries === 'object' ? entries : {});
+    this.currentDate = DateUtil.today();
+    this.tab = 'day';
+    this.lockScreen.hide();
+    this.render();
+    window.scrollTo(0, 0);
+  }
+
+  /** Sperren: speichern, Daten aus dem Speicher und der Anzeige entfernen */
+  async lockNow() {
+    await this.store.flush();
+    this.store.detach();
+    this.vault.lock();
+    this.viewEl.replaceChildren();
+    this.lockScreen.show('unlock');
+  }
+
+  setLockDelay(secs) {
+    this.lockDelay = secs;
+    localStorage.setItem('tagebuch.lockDelay', String(secs));
+  }
+
+  /* Alte, unverschlüsselte Daten (Version 1 der App) einmalig übernehmen */
+  hasLegacy() { return localStorage.getItem('tagebuch.v1') !== null; }
+  readLegacy() {
+    try {
+      const data = JSON.parse(localStorage.getItem('tagebuch.v1'));
+      return data && typeof data === 'object' ? data : {};
+    } catch (e) { return {}; }
+  }
+  clearLegacy() { localStorage.removeItem('tagebuch.v1'); }
+
+  /** Tab wechseln; beim Tippen auf "Tagebuch" in der Leiste geht es zu heute */
   go(tab, fromTabBar = false) {
+    if (!this.vault.unlocked) return;
     if (tab === 'day' && fromTabBar) this.currentDate = DateUtil.today();
     this.tab = tab;
     this.render();
     window.scrollTo(0, 0);
   }
 
-  /** Einen bestimmten Tag in der Tagesansicht öffnen */
+  /** Einen bestimmten Tag auf der Startseite öffnen */
   openDay(key) {
     this.currentDate = key;
     this.go('day');
@@ -977,7 +1607,7 @@ class App {
   }
 }
 
-new App().init();
+new App().boot();
 </script>
 </body>
 </html>
