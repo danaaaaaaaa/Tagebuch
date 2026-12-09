@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Tagebuch">
-<meta name="theme-color" content="#f4f4fb">
+<meta name="theme-color" content="#f6f3ec">
 <title>Tagebuch</title>
 
 <style>
@@ -15,16 +15,19 @@
    Design-Variablen (hell / dunkel automatisch)
    ===================================================================== */
 :root {
-  --bg: #f4f4fb;
+  --bg: #f6f3ec;
   --surface: rgba(255, 255, 255, .86);
   --surface-solid: #ffffff;
-  --text: #171923;
-  --muted: #6b7085;
+  --text: #1b2226;
+  --muted: #6f7a7d;
   --line: rgba(23, 25, 35, .08);
-  --accent: #6366f1;
-  --accent2: #8b5cf6;
-  --accent-soft: rgba(99, 102, 241, .13);
-  --none: rgba(120, 125, 150, .14);   /* Tag ohne Eintrag / neutrale Fläche */
+  --accent: #0e7c86;                  /* Petrol */
+  --accent2: #1aa6a0;
+  --accent-soft: rgba(14, 124, 134, .12);
+  --on-accent: #ffffff;               /* Schrift auf Akzentflächen */
+  --glow: rgba(14, 124, 134, .20);    /* Leuchten hinter Hauptknöpfen */
+  --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  --none: rgba(110, 100, 80, .10);   /* Tag ohne Eintrag / neutrale Fläche */
   --partial: #aab0c4;                 /* Eintrag ohne Stimmung */
   --danger: #e5484d;
   --shadow: 0 1px 2px rgba(20, 22, 40, .04), 0 10px 28px rgba(20, 22, 40, .07);
@@ -37,15 +40,17 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e0f15;
-    --surface: rgba(30, 32, 44, .8);
-    --surface-solid: #1b1d29;
-    --text: #f1f2f7;
-    --muted: #9a9eb3;
+    --bg: #101417;
+    --surface: rgba(28, 36, 40, .8);
+    --surface-solid: #1a2327;
+    --text: #eef3f3;
+    --muted: #93a2a5;
     --line: rgba(255, 255, 255, .08);
-    --accent: #7c83ff;
-    --accent2: #a78bfa;
-    --accent-soft: rgba(124, 131, 255, .18);
+    --accent: #4fc3c9;
+    --accent2: #2fa3a8;
+    --accent-soft: rgba(79, 195, 201, .16);
+    --on-accent: #06292b;
+    --glow: rgba(79, 195, 201, .22);
     --none: rgba(255, 255, 255, .07);
     --partial: #5b6075;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px rgba(0, 0, 0, .35);
@@ -67,8 +72,8 @@ body {
 body::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
-    radial-gradient(700px 380px at 0% -5%, rgba(99, 102, 241, .20), transparent 65%),
-    radial-gradient(640px 380px at 100% 0%, rgba(236, 72, 153, .12), transparent 65%);
+    radial-gradient(700px 380px at 0% -5%, var(--glow), transparent 65%),
+    radial-gradient(640px 380px at 100% 0%, rgba(240, 170, 60, .14), transparent 65%);
 }
 [hidden] { display: none !important; }
 #app {
@@ -77,7 +82,7 @@ body::before {
 }
 body.locked #app, body.locked #tabbar { display: none; }
 
-h1 { font-size: 30px; font-weight: 800; letter-spacing: -.03em; margin: 6px 4px 16px; }
+h1 { font-family: var(--serif); font-size: 32px; font-weight: 700; letter-spacing: -.02em; margin: 6px 4px 16px; }
 h2 {
   font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--muted); margin: 0 0 12px; font-weight: 700;
@@ -107,9 +112,9 @@ textarea { min-height: 150px; resize: vertical; }
 
 /* Buttons */
 .btn {
-  background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); color: var(--on-accent);
   border: 0; border-radius: 16px; padding: 14px 18px; font-weight: 700;
-  box-shadow: 0 8px 20px rgba(99, 102, 241, .28); transition: transform .12s;
+  box-shadow: 0 8px 20px var(--glow); transition: transform .12s;
 }
 .btn.secondary { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
 .btn.danger { background: var(--danger); box-shadow: 0 8px 20px rgba(229, 72, 77, .25); }
@@ -146,7 +151,7 @@ textarea { min-height: 150px; resize: vertical; }
    Kalender (Startseite)
    ===================================================================== */
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 8px; }
-.cal-title { font-size: 21px; font-weight: 800; letter-spacing: -.02em; }
+.cal-title { font-family: var(--serif); font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 .cal-title .yr { color: var(--muted); font-weight: 600; }
 .cal-nav { display: flex; gap: 6px; align-items: center; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
@@ -169,7 +174,7 @@ textarea { min-height: 150px; resize: vertical; }
    ===================================================================== */
 .day-head { margin: 4px 4px 14px; }
 .day-head .rel { font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
-.day-head .dl { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+.day-head .dl { font-family: var(--serif); font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
 
 .cardhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; min-height: 34px; }
 .cardhead h2 { margin: 0; }
@@ -204,7 +209,7 @@ textarea { min-height: 150px; resize: vertical; }
 }
 .ibtn .ico svg { width: 17px; height: 17px; }
 .ibtn:disabled { opacity: .3; }
-.ibtn.ok { background: var(--accent); color: #fff; }
+.ibtn.ok { background: var(--accent); color: var(--on-accent); }
 .ibtn.del { color: var(--danger); }
 .addrow { display: flex; gap: 8px; margin-top: 12px; }
 .addrow .btn { padding: 0 16px; flex: none; display: grid; place-items: center; }
@@ -337,14 +342,14 @@ textarea { min-height: 150px; resize: vertical; }
 #lock::before {
   content: ''; position: fixed; inset: 0; pointer-events: none;
   background:
-    radial-gradient(700px 420px at 0% 0%, rgba(99, 102, 241, .25), transparent 65%),
-    radial-gradient(640px 420px at 100% 100%, rgba(236, 72, 153, .18), transparent 65%);
+    radial-gradient(700px 420px at 0% 0%, var(--glow), transparent 65%),
+    radial-gradient(640px 420px at 100% 100%, rgba(240, 170, 60, .16), transparent 65%);
 }
 .lock-card { position: relative; width: 100%; max-width: 360px; text-align: center; }
 .lock-logo {
-  width: 78px; height: 78px; margin: 0 auto 20px; border-radius: 26px; color: #fff;
+  width: 78px; height: 78px; margin: 0 auto 20px; border-radius: 26px; color: var(--on-accent);
   background: linear-gradient(135deg, var(--accent), var(--accent2)); display: grid; place-items: center;
-  box-shadow: 0 14px 34px rgba(99, 102, 241, .4);
+  box-shadow: 0 14px 34px var(--glow);
 }
 .lock-logo .ico svg { width: 36px; height: 36px; }
 .lock-card h1 { margin: 0 0 6px; }
@@ -380,7 +385,7 @@ textarea { min-height: 150px; resize: vertical; }
      { mood: 1..5 | null, events: ["Friseur", ...], note: "Text",
        env:  { lat, lon, place, weather, at }                     (optional: Standort & Wetter)
        work: { sessions: [{ s: "JJJJ-MM-TTTHH:MM", e: ... | null }], pause: Minuten } (optional: Arbeitszeit) }
-   Weitere Klassen: EnvService (Standort/Wetter), WorkTime / WorkQueue / WorkService (Arbeitszeit, NFC-Aufrufe)
+   Weitere Klassen: EnvService (Standort/Wetter), WorkTime / WorkService (Arbeitszeit, NFC-Aufrufe)
    ===================================================================== */
 
 /* ---------- 1. Konstanten, Icons & Hilfsfunktionen ---------- */
@@ -431,8 +436,11 @@ const ENV_STATUS_TEXT = {
 /** Arbeitszeit: erlaubte Aktionen aus dem Kurzbefehl/NFC-Link (?arbeit=...) */
 const WORK_ACTIONS = ['start', 'ende', 'toggle'];
 const WORK_LABELS = { start: 'Beginn', ende: 'Ende', toggle: 'Stempelung' };
-/** Speicherplätze für vorgemerkte Aktionen und die letzte Auslösung (unverschlüsselt, nur Aktion + Uhrzeit) */
+/** Alte Warteschlange (frühere Version); wird beim Start einmalig übernommen und gelöscht */
 const WORK_QUEUE_KEY = 'tagebuch.workQueue';
+/** Ungeschützter Bereich: Einträge ab heute (und laufende Arbeitszeit-Blöcke) sowie die Namen bekannter Ereignisse */
+const LIVE_KEY = 'tagebuch.live';
+const CATALOG_KEY = 'tagebuch.catalog';
 const WORK_LAST_KEY = 'tagebuch.workLast';
 /** Gleiche Aktion innerhalb dieser Zeit gilt als doppelte Auslösung (NFC liest manchmal zweimal) */
 const WORK_DEBOUNCE_MS = 30 * 1000;
@@ -671,10 +679,88 @@ class DiaryStore {
     this.onError = null;
   }
 
-  /** Nach dem Entsperren: Daten und Tresor verbinden */
-  attach(vault, entries) { this.vault = vault; this.entries = entries; this._catalog = null; this.dirty = false; }
-  /** Beim Sperren: Daten aus dem Speicher entfernen */
-  detach() { clearTimeout(this._timer); this.vault = null; this.entries = {}; this._catalog = null; this.dirty = false; }
+  /**
+   * Zwei Bereiche:
+   *  - "live" (ohne Passwort): heutiger Tag, spätere Tage und laufende Arbeitszeit-Blöcke
+   *  - Tresor (verschlüsselt): alle vergangenen Tage, nur nach dem Entsperren sichtbar
+   * Gesperrt enthält "entries" nur den ungeschützten Bereich; entsperrt alles.
+   */
+
+  /** Ungeschützten Bereich laden (Start und Sperren) */
+  loadLive() {
+    clearTimeout(this._timer);
+    this.vault = null;
+    this.entries = DiaryStore.readLive();
+    this._catalog = null;
+    this.dirty = false;
+  }
+  static readLive() {
+    try {
+      const d = JSON.parse(localStorage.getItem(LIVE_KEY) || '{}');
+      return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+    } catch (e) { return {}; }
+  }
+  /** Gemerkte Ereignisnamen (damit die Vorschläge auch ohne Entsperren funktionieren) */
+  static readCatalog() {
+    try {
+      const d = JSON.parse(localStorage.getItem(CATALOG_KEY) || '[]');
+      return Array.isArray(d) ? d.filter(c => c && typeof c.t === 'string' && c.t.trim()) : [];
+    } catch (e) { return []; }
+  }
+
+  /** Nach dem Entsperren: Tresor-Einträge mit dem ungeschützten Bereich zusammenführen */
+  attach(vault, vaultEntries) {
+    const merged = vaultEntries && typeof vaultEntries === 'object' ? vaultEntries : {};
+    for (const [k, e] of Object.entries(this.entries)) merged[k] = merged[k] ? DiaryStore.mergeEntry(merged[k], e) : e;
+    this.vault = vault;
+    this.entries = merged;
+    this._catalog = null;
+    this._persist(); // sortiert vergangene Tage in den Tresor, heutige in den ungeschützten Bereich
+  }
+  /** Beim Sperren: Daten aus dem Speicher entfernen, nur der ungeschützte Bereich bleibt */
+  detach() { this.loadLive(); }
+
+  /** Zwei Einträge desselben Tages zusammenführen (b = neuer; nichts geht verloren) */
+  static mergeEntry(a, b) {
+    const events = [...(a.events || [])];
+    for (const t of b.events || []) if (!events.some(x => norm(x) === norm(t))) events.push(t);
+    const na = a.note || '', nb = b.note || '';
+    const out = { mood: b.mood != null ? b.mood : (a.mood != null ? a.mood : null), events,
+      note: !na ? nb : (!nb || na === nb ? na : `${na}\n\n${nb}`) };
+    const env = b.env || a.env;
+    if (env) out.env = env;
+    const sessions = new Map();
+    for (const x of [...(a.work ? a.work.sessions : []), ...(b.work ? b.work.sessions : [])]) {
+      const o = sessions.get(x.s);
+      if (!o || (!o.e && x.e)) sessions.set(x.s, x);
+    }
+    if (sessions.size) {
+      out.work = {
+        sessions: [...sessions.values()].sort((p, q) => (p.s < q.s ? -1 : p.s > q.s ? 1 : 0)),
+        pause: Math.max((a.work && a.work.pause) || 0, (b.work && b.work.pause) || 0),
+      };
+    }
+    return out;
+  }
+
+  /** Bleibt der Tag ungeschützt? Heute/später, oder ein Arbeitszeit-Block läuft noch (Ende per NFC ohne Passwort) */
+  static isLive(key, e, today = DateUtil.today()) {
+    if (key >= today) return true;
+    const w = e && e.work;
+    if (!w || !Array.isArray(w.sessions)) return false;
+    const now = WorkTime.stamp();
+    return w.sessions.some(x => !x.e && WorkService.isRunning(x, now));
+  }
+  /** Einträge aufteilen: vergangene (Tresor) und ungeschützte. Ohne Tresor ist alles ungeschützt. */
+  partition() {
+    const past = {}, live = {}, today = DateUtil.today();
+    for (const [k, e] of Object.entries(this.entries)) {
+      (this.vault && !DiaryStore.isLive(k, e, today) ? past : live)[k] = e;
+    }
+    return { past, live };
+  }
+  /** Inhalt des Tresors als JSON (nur vergangene Tage) */
+  pastJson() { return JSON.stringify(this.partition().past); }
 
   /** Speichern (leicht verzögert, damit Tippen nicht ständig verschlüsselt) */
   _persist() {
@@ -682,15 +768,25 @@ class DiaryStore {
     clearTimeout(this._timer);
     this._timer = setTimeout(() => this.flush(), 250);
   }
-  /** Sofort speichern; gibt ein Promise zurück, das fertig ist, wenn alles geschrieben wurde */
+  /**
+   * Sofort speichern; gibt ein Promise zurück, das fertig ist, wenn alles geschrieben wurde.
+   * Reihenfolge: erst der Tresor, dann der ungeschützte Bereich – so geht beim Verschieben eines Tages nichts verloren.
+   */
   flush() {
     clearTimeout(this._timer);
-    if (!this.vault || !this.dirty) return this._chain;
+    if (!this.dirty) return this._chain;
     this.dirty = false;
-    const json = JSON.stringify(this.entries);
     const vault = this.vault;
+    const { past, live } = this.partition();
+    const pastJson = vault ? JSON.stringify(past) : null;
+    const liveJson = JSON.stringify(live);
+    const catalogJson = vault ? JSON.stringify(this.eventCatalog().map(c => ({ t: c.title, n: c.count }))) : null;
     this._chain = this._chain
-      .then(() => vault.save(json))
+      .then(async () => {
+        if (vault) await vault.save(pastJson);
+        localStorage.setItem(LIVE_KEY, liveJson);
+        if (catalogJson) localStorage.setItem(CATALOG_KEY, catalogJson);
+      })
       .catch(e => { if (this.onError) this.onError(e); });
     return this._chain;
   }
@@ -813,25 +909,78 @@ class DiaryStore {
   eventCatalog() {
     if (this._catalog) return this._catalog;
     const map = new Map();
-    for (const key of this.keys()) {
-      for (const title of this.entries[key].events) {
-        const n = norm(title);
-        const item = map.get(n) || { norm: n, title, count: 0, last: key };
-        item.title = title; item.count++; item.last = key;
-        map.set(n, item);
+    if (this.vault) {
+      for (const key of this.keys()) {
+        for (const title of this.entries[key].events) {
+          const n = norm(title);
+          const item = map.get(n) || { norm: n, title, count: 0, last: key };
+          item.title = title; item.count++; item.last = key;
+          map.set(n, item);
+        }
+      }
+    } else {
+      // gesperrt: gemerkte Namen + Ereignisse der ungeschützten Tage
+      for (const c of DiaryStore.readCatalog()) {
+        map.set(norm(c.t), { norm: norm(c.t), title: c.t, count: Math.max(1, Number(c.n) || 1), last: '' });
+      }
+      for (const key of this.keys()) {
+        for (const title of this.entries[key].events) {
+          if (!map.has(norm(title))) map.set(norm(title), { norm: norm(title), title, count: 1, last: key });
+        }
       }
     }
     this._catalog = [...map.values()].sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : -1));
     return this._catalog;
   }
 
-  /** Vorschläge für die Eingabe: bekannte Ereignisse, gefiltert nach Text, ohne die schon am Tag eingetragenen */
-  suggestions(key, query, limit = 12) {
-    const q = norm(query || '');
+  /** Text vereinfachen: Kleinbuchstaben, ohne Akzente/Umlaute, ß = ss */
+  static fold(text) {
+    return String(text || '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  }
+  /** Editierabstand (Einfügen, Löschen, Ersetzen, Vertauschen benachbarter Zeichen) */
+  static editDistance(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...new Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+    return d[a.length][b.length];
+  }
+  /** Ähnlichkeit zwischen Suchwörtern und einem Ereignis (0 = unpassend); jedes Suchwort muss passen */
+  static similarity(tokens, text) {
+    const words = text.split(/[\s\-_.,;:!?()/]+/).filter(Boolean);
+    let total = 0;
+    for (const t of tokens) {
+      let best = 0;
+      if (text.startsWith(t)) best = 4;
+      else if (words.some(w => w.startsWith(t))) best = 3;
+      else if (text.includes(t)) best = 2;
+      else if (t.length >= 4) {
+        const tol = t.length >= 8 ? 2 : 1;      // Tippfehler-Toleranz
+        if (words.some(w => Math.min(DiaryStore.editDistance(t, w), DiaryStore.editDistance(t, w.slice(0, t.length))) <= tol)) best = 1;
+      }
+      if (!best) return 0;
+      total += best;
+    }
+    return total;
+  }
+
+  /** Vorschläge nur beim Tippen: ähnliche bekannte Ereignisse, ohne die schon am Tag eingetragenen */
+  suggestions(key, query, limit = 8) {
+    const q = DiaryStore.fold(query);
+    if (!q) return [];
+    const tokens = q.split(/\s+/);
     const onDay = new Set(this.get(key).events.map(norm));
     return this.eventCatalog()
-      .filter(e => !onDay.has(e.norm) && (!q || e.norm.includes(q)))
-      .slice(0, limit);
+      .filter(e => !onDay.has(e.norm))
+      .map(e => ({ e, score: DiaryStore.similarity(tokens, DiaryStore.fold(e.title)) }))
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score || b.e.count - a.e.count)
+      .slice(0, limit)
+      .map(x => x.e);
   }
 
   /** Ort-/Wetterdaten aus einem Backup prüfen und bereinigen (oder null) */
@@ -1110,11 +1259,10 @@ class EnvService {
    * Standort und Wetter für heute speichern.
    * Automatisch: Standort einmal pro Tag bestimmen, danach nur das Wetter mit den gespeicherten Koordinaten aktualisieren.
    * Manuell (manual=true): Standort neu bestimmen.
-   * Rückgabe: 'ok' | 'denied' | 'unavailable' | 'offline' | 'locked'
+   * Rückgabe: 'ok' | 'denied' | 'unavailable' | 'offline'
    */
   async recordToday(manual = false) {
     const store = this.store;
-    const vault = store.vault;
     const key = DateUtil.today();
     const env = store.getEnv(key);
     if (!manual && !this.needsUpdate()) return 'ok';
@@ -1136,7 +1284,6 @@ class EnvService {
       needPlace ? this.fetchPlace(lat, lon) : Promise.resolve(env.place),
     ]);
 
-    if (!vault || store.vault !== vault) return 'locked'; // zwischenzeitlich gesperrt
     store.setEnv(key, {
       lat, lon,
       place: p.status === 'fulfilled' ? p.value : (moved ? null : env.place),
@@ -1147,7 +1294,7 @@ class EnvService {
   }
 }
 
-/* ---------- 5c. Arbeitszeit (WorkTime, WorkQueue, WorkService) ---------- */
+/* ---------- 5c. Arbeitszeit (WorkTime, WorkService) ---------- */
 
 /**
  * Arbeitszeit pro Tag (Feld "work" im Tageseintrag):
@@ -1191,36 +1338,6 @@ class WorkTime {
   static endStamp(key, startTime, endTime) {
     return endTime < startTime ? `${DateUtil.addDays(key, 1)}T${endTime}` : `${key}T${endTime}`;
   }
-}
-
-/**
- * Vorgemerkte Aktionen aus Kurzbefehl/NFC-Link (?arbeit=start|ende|toggle).
- * Sie werden beim Aufruf sofort mit der aktuellen Uhrzeit abgelegt – ohne Passwort – und beim
- * nächsten Entsperren ins Tagebuch übernommen. Bis dahin liegen nur Aktion und Uhrzeit unverschlüsselt im Browser.
- */
-class WorkQueue {
-  static read() {
-    try {
-      const list = JSON.parse(localStorage.getItem(WORK_QUEUE_KEY) || '[]');
-      return Array.isArray(list) ? list.filter(i => i && WORK_ACTIONS.includes(i.a) && WorkTime.valid(i.t)) : [];
-    } catch (e) { return []; }
-  }
-  /** Aktion mit aktueller Uhrzeit vormerken; false bei doppelter Auslösung oder Speicherfehler */
-  static add(action) {
-    try {
-      const last = JSON.parse(localStorage.getItem(WORK_LAST_KEY) || 'null');
-      const nowMs = Date.now();
-      if (last && last.a === action && nowMs - last.ms < WORK_DEBOUNCE_MS) return false;
-      const list = WorkQueue.read();
-      list.push({ a: action, t: WorkTime.stamp() });
-      localStorage.setItem(WORK_QUEUE_KEY, JSON.stringify(list.slice(-20)));
-      localStorage.setItem(WORK_LAST_KEY, JSON.stringify({ a: action, ms: nowMs }));
-      return true;
-    } catch (e) { return false; }
-  }
-  static clear() { try { localStorage.removeItem(WORK_QUEUE_KEY); } catch (e) { /* egal */ } }
-  /** Texte für die Anzeige, z. B. ["Beginn 08:02"] */
-  static describe() { return WorkQueue.read().map(i => `${WORK_LABELS[i.a]} ${WorkTime.timeOf(i.t)}`); }
 }
 
 /** Arbeitszeit erfassen, ändern und berechnen */
@@ -1302,13 +1419,6 @@ class WorkService {
     if (action === 'start') return this.start(stamp);
     if (action === 'ende') return this.end(stamp);
     return this.toggle(stamp);
-  }
-
-  /** Vorgemerkte Aktionen in zeitlicher Reihenfolge übernehmen und die Warteschlange leeren */
-  applyQueue() {
-    const items = WorkQueue.read().sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
-    WorkQueue.clear();
-    return items.map(it => this.apply(it.a, it.t));
   }
 
   /* ----- Manuelle Bearbeitung (Uhrzeiten als "HH:MM"; Ende vor Beginn = Folgetag) ----- */
@@ -1478,6 +1588,15 @@ class DayView {
   /* ----- Monatskalender ----- */
 
   renderCalendar() {
+    // Gesperrt: kein Kalender (er zeigt vergangene Tage), stattdessen Hinweis mit Entsperren-Knopf
+    if (!this.app.vault.unlocked) {
+      this.calBox.replaceChildren(
+        h('h2', {}, 'Vergangene Tage'),
+        h('div', { class: 'hint', style: 'margin-bottom:12px' },
+          'Kalender, Rückblick und frühere Einträge sind passwortgeschützt. Der heutige Tag steht dir ohne Passwort offen.'),
+        h('button', { class: 'btn block', type: 'button', onclick: () => this.app.requestUnlock('day') }, 'Entsperren'));
+      return;
+    }
     const store = this.store;
     const today = DateUtil.today();
     const sel = this.key;
@@ -1543,7 +1662,7 @@ class DayView {
     this.input.addEventListener('input', () => this.refreshSuggestions());
     this.chipBox = h('div', { class: 'chips' });
     this.chipWrap = h('div', { class: 'suggest' },
-      h('div', { class: 'hint' }, 'Schon mal eingetragen – antippen zum Hinzufügen:'),
+      h('div', { class: 'hint' }, 'Passt zu früheren Einträgen – antippen zum Übernehmen:'),
       this.chipBox);
     const form = h('form', { class: 'addrow', onsubmit: e => { e.preventDefault(); this.addEvent(this.input.value); } },
       this.input, h('button', { class: 'btn', type: 'submit', 'aria-label': 'Hinzufügen' }, icon('plus')));
@@ -1563,7 +1682,7 @@ class DayView {
 
     this.envBox = h('div');
     this.workBox = h('div');
-    this.dayBox.replaceChildren(head, this.envBox, moodCard, eventCard, this.workBox, noteCard, this.buildRecall());
+    this.dayBox.replaceChildren(...[head, this.envBox, moodCard, eventCard, this.workBox, noteCard, this.buildRecall()].filter(Boolean));
     this.refreshMood();
     this.refreshEvents();
     this.refreshEnv();
@@ -1793,9 +1912,9 @@ class DayView {
     this.refreshEvents();
   }
 
-  /** Interaktive Vorauswahl bereits eingetragener Ereignisse (filtert beim Tippen) */
+  /** Schnellauswahl: erscheint erst beim Tippen und zeigt nur ähnliche, bereits bekannte Ereignisse */
   refreshSuggestions() {
-    const list = this.store.suggestions(this.key, this.input.value);
+    const list = this.store.suggestions(this.key, this.input.value); // leer, solange nichts getippt wurde
     this.chipWrap.hidden = list.length === 0;
     this.chipBox.replaceChildren(...list.map(s => h('button', {
       type: 'button', class: 'chip', onclick: () => this.addEvent(s.title),
@@ -1811,6 +1930,7 @@ class DayView {
 
   /** Rückblick: gleicher Tag vor 1 Monat und vor 1, 2, 3 … Jahren */
   buildRecall() {
+    if (!this.app.vault.unlocked) return null; // Rückblick zeigt vergangene Tage
     const key = this.key;
     const items = [];
     const add = (label, k) => { if (this.store.has(k) || this.store.getEnv(k)) items.push({ label, k }); };
@@ -2149,11 +2269,21 @@ class MoreView {
         'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
       h('button', { class: 'btn danger block', type: 'button', onclick: () => this.clearAll() }, 'Alle Einträge löschen'));
 
-    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildWorkCard(), exportCard, backupCard, infoCard);
+    // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
+    const open = this.app.vault.unlocked;
+    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildWorkCard(),
+      open ? [exportCard, backupCard, infoCard] : null);
   }
 
   /** Passwortschutz: automatische Sperre, sofort sperren, Passwort ändern */
   buildSecurityCard() {
+    if (!this.app.vault.unlocked) {
+      return h('div', { class: 'card' },
+        h('h2', {}, 'Passwortschutz'),
+        h('div', { class: 'hint', style: 'margin-bottom:12px' },
+          'Das Passwort schützt vergangene Einträge. Der heutige Tag, die Arbeitszeit-Stempelung und Standort/Wetter funktionieren ohne Passwort.'),
+        h('button', { class: 'btn block', type: 'button', onclick: () => this.app.requestUnlock('more') }, 'Entsperren'));
+    }
     const delaySel = h('select', { onchange: e => this.app.setLockDelay(Number(e.target.value)) },
       ...LOCK_OPTIONS.map(o => h('option', { value: String(o.secs), selected: o.secs === this.app.lockDelay }, o.label)));
 
@@ -2168,7 +2298,7 @@ class MoreView {
       if (n1.value.length < 6) { msg.textContent = 'Das neue Passwort braucht mindestens 6 Zeichen.'; return; }
       if (n1.value !== n2.value) { msg.textContent = 'Die neuen Passwörter stimmen nicht überein.'; return; }
       await this.app.store.flush();
-      await this.app.vault.changePassword(n1.value, JSON.stringify(this.app.store.entries));
+      await this.app.vault.changePassword(n1.value, this.app.store.pastJson());
       cur.value = n1.value = n2.value = '';
       alert('Passwort geändert.');
     } },
@@ -2180,7 +2310,9 @@ class MoreView {
       h('div', { class: 'hint', style: 'margin:6px 0 6px' }, 'Automatisch sperren:'),
       h('div', { class: 'stack' }, delaySel),
       form,
-      h('div', { class: 'hint' }, 'Passwort vergessen = Daten nicht wiederherstellbar (außer über ein Backup).'));
+      h('div', { class: 'hint' },
+        'Das Passwort schützt vergangene Tage. Der heutige Tag bleibt ohne Passwort nutzbar und wird beim nächsten Entsperren in den verschlüsselten Bereich übernommen. ' +
+        'Passwort vergessen = vergangene Tage nicht wiederherstellbar (außer über ein Backup).'));
   }
 
   /** Standort & Wetter: automatisches Speichern ein/aus, sofort speichern, Daten löschen */
@@ -2206,9 +2338,9 @@ class MoreView {
       now, msg,
       h('div', { class: 'hint', style: 'margin-bottom:14px' },
         'Das iPhone führt Apps nicht im Hintergrund aus. Deshalb wird einmal pro Tag beim Öffnen der App gespeichert; das Wetter wird danach bis zu alle 3 Stunden aktualisiert. ' +
-        'Der Standort wird auf ca. 1 km gerundet und verschlüsselt im Tagebuch abgelegt. ' +
+        'Der Standort wird auf ca. 1 km gerundet beim Tag gespeichert; vergangene Tage sind verschlüsselt, der heutige liegt bis zum nächsten Entsperren unverschlüsselt im Browser. ' +
         'Für Wetter und Ortsname werden diese gerundeten Koordinaten an open-meteo.com und nominatim.openstreetmap.org gesendet.'),
-      del);
+      this.app.vault.unlocked ? del : null);
   }
 
   /** Arbeitszeit per NFC-Tag/Kurzbefehl: Links zum Kopieren und Hinweise */
@@ -2225,8 +2357,8 @@ class MoreView {
     return h('div', { class: 'card' },
       h('h2', {}, 'Arbeitszeit per NFC-Tag'),
       h('div', { class: 'hint', style: 'margin-bottom:12px' },
-        'Ein Kurzbefehl öffnet beim Scannen des NFC-Tags einen dieser Links. Die Uhrzeit wird sofort vorgemerkt und nach dem nächsten Entsperren ins Tagebuch übernommen. ' +
-        'Bis dahin liegen nur Aktion und Uhrzeit unverschlüsselt im Browser.'),
+        'Ein Kurzbefehl öffnet beim Scannen des NFC-Tags einen dieser Links. Die Uhrzeit wird sofort und ohne Passwort im heutigen Tag gespeichert. ' +
+        'Ein laufender Zeitblock bleibt bis zum Stempel-Ende ungeschützt, danach wird er wie alle vergangenen Tage verschlüsselt.'),
       standalone ? h('div', { class: 'hint', style: 'margin-bottom:12px;color:var(--danger)' },
         'Achtung: Du nutzt die App gerade vom Home-Bildschirm. Der Kurzbefehl öffnet Safari, das einen eigenen Speicher hat. ' +
         'Nutze das Tagebuch für NFC daher in Safari (Lesezeichen) oder öffne den Link dort.') : null,
@@ -2268,7 +2400,7 @@ class LockScreen {
   constructor(app) { this.app = app; this.el = document.getElementById('lock'); }
 
   /** mode: 'setup' (erstes Passwort festlegen) oder 'unlock' */
-  show(mode) {
+  show(mode, cancelable = false) {
     const setup = mode === 'setup';
     const legacy = setup && this.app.hasLegacy();
 
@@ -2313,12 +2445,10 @@ class LockScreen {
       h('div', { class: 'lock-logo' }, icon('lock')),
       h('h1', {}, 'Tagebuch'),
       h('p', {}, setup
-        ? 'Lege ein Passwort fest. Deine Einträge werden damit verschlüsselt auf diesem Gerät gespeichert.' + (legacy ? ' Vorhandene Einträge werden übernommen.' : '')
-        : 'Gib dein Passwort ein, um das Tagebuch zu öffnen.'),
-      WorkQueue.read().length
-        ? h('div', { class: 'pending' }, `Vorgemerkt: ${WorkQueue.describe().join(' · ')} – wird nach dem Entsperren gespeichert.`)
-        : null,
-      pw, pw2, err, btn));
+        ? 'Lege ein Passwort fest. Es schützt deine vergangenen Einträge (verschlüsselt auf diesem Gerät). Der heutige Tag bleibt ohne Passwort zugänglich.' + (legacy ? ' Vorhandene Einträge werden übernommen.' : '')
+        : 'Gib dein Passwort ein, um vergangene Einträge zu sehen.'),
+      pw, pw2, err, btn,
+      cancelable ? h('button', { class: 'btn secondary block', type: 'button', onclick: () => this.app.cancelUnlock() }, 'Abbrechen') : null));
     this.el.hidden = false;
     document.body.classList.add('locked');
   }
@@ -2350,6 +2480,7 @@ class App {
     this.lockScreen = new LockScreen(this);
     this.currentDate = DateUtil.today();
     this.tab = 'day';
+    this.pendingTab = null;   // Reiter, der nach dem Entsperren geöffnet wird
     this.hiddenAt = null;
     this.saveErrorShown = false;
     this.autoEnv = localStorage.getItem('tagebuch.autoEnv') !== '0'; // Standort/Wetter automatisch speichern
@@ -2389,19 +2520,30 @@ class App {
       this.lockScreen.showMessage('Dieser Browser unterstützt keine Verschlüsselung. Bitte die App über https (GitHub Pages) öffnen.');
       return;
     }
-    this.captureWorkIntent(); // NFC-/Kurzbefehl-Aufruf vormerken, bevor der Sperrbildschirm erscheint
-    this.lockScreen.show(this.vault.exists() ? 'unlock' : 'setup');
+    // Ungeschützten Bereich laden; NFC-/Kurzbefehl-Aufruf wird sofort ohne Passwort gespeichert
+    this.store.loadLive();
+    const messages = [...this.applyOldQueue(), ...this.applyWorkIntent()];
+    if (this.vault.exists()) { this.render(); this.recordEnv(); }
+    else this.lockScreen.show('setup');           // erstes Passwort festlegen
+    this.toast(messages.join('\n'), 7000);
 
     // Automatisch sperren, wenn die App länger im Hintergrund war; beim Verlassen speichern
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.hiddenAt = Date.now();
         this.store.flush();
-      } else if (this.vault.unlocked && this.hiddenAt !== null) {
+      } else if (this.hiddenAt !== null) {
         const secs = (Date.now() - this.hiddenAt) / 1000;
         this.hiddenAt = null;
-        if (this.lockDelay >= 0 && secs >= this.lockDelay) this.lockNow();
-        else this.recordEnv();
+        if (this.vault.unlocked && this.lockDelay >= 0 && secs >= this.lockDelay) this.lockNow();
+        else {
+          // gesperrt und neuer Tag angebrochen: wieder auf "heute"
+          if (!this.vault.unlocked && this.vault.exists() && this.currentDate !== DateUtil.today()) {
+            this.currentDate = DateUtil.today();
+            if (this.tab === 'day') this.render();
+          }
+          if (this.vault.exists()) this.recordEnv();
+        }
       }
     });
     window.addEventListener('pagehide', () => this.store.flush());
@@ -2410,24 +2552,37 @@ class App {
 
   /** Nach erfolgreichem Entsperren/Einrichten */
   async startSession(entries) {
-    this.store.attach(this.vault, entries && typeof entries === 'object' ? entries : {});
-    const workMessages = this.work.applyQueue().map(r => r.message); // vorgemerkte Arbeitszeit-Aktionen übernehmen
+    this.store.attach(this.vault, entries);
     this.currentDate = DateUtil.today();
-    this.tab = 'day';
+    this.tab = this.pendingTab || 'day';
+    this.pendingTab = null;
     this.lockScreen.hide();
     this.render();
     window.scrollTo(0, 0);
-    if (workMessages.length) this.toast(workMessages.join('\n'), 7000);
     this.recordEnv(); // Standort & Wetter für heute speichern (läuft im Hintergrund der Seite)
   }
 
-  /** Sperren: speichern, Daten aus dem Speicher und der Anzeige entfernen */
+  /** Sperren: speichern, vergangene Tage aus Speicher und Anzeige entfernen; der heutige Tag bleibt offen */
   async lockNow() {
     await this.store.flush();
     this.store.detach();
     this.vault.lock();
-    this.viewEl.replaceChildren();
-    this.lockScreen.show('unlock');
+    this.currentDate = DateUtil.today();
+    this.tab = 'day';
+    this.pendingTab = null;
+    this.lockScreen.hide();
+    this.render();
+    window.scrollTo(0, 0);
+  }
+
+  /** Passwortabfrage für geschützte Bereiche (mit Abbrechen); danach wird der gewünschte Reiter geöffnet */
+  requestUnlock(tab) {
+    this.pendingTab = tab;
+    this.lockScreen.show('unlock', true);
+  }
+  cancelUnlock() {
+    this.pendingTab = null;
+    this.lockScreen.hide();
   }
 
   setLockDelay(secs) {
@@ -2442,16 +2597,35 @@ class App {
   }
 
   /**
-   * Aufruf aus Kurzbefehl/NFC-Tag erkennen (?arbeit=start|ende|toggle) und vormerken.
+   * Aufruf aus Kurzbefehl/NFC-Tag erkennen (?arbeit=start|ende|toggle) und sofort speichern – ohne Passwort.
    * Der Parameter wird danach aus der Adresse entfernt, damit ein Neuladen nichts doppelt auslöst.
+   * Gibt die Meldungen für die Anzeige zurück.
    */
-  captureWorkIntent() {
+  applyWorkIntent() {
     try {
       const action = new URLSearchParams(location.search).get('arbeit');
-      if (action === null) return;
+      if (action === null) return [];
       history.replaceState(null, '', location.pathname + location.hash);
-      if (WORK_ACTIONS.includes(action)) WorkQueue.add(action);
-    } catch (e) { /* ohne Vormerken weiterarbeiten */ }
+      if (!WORK_ACTIONS.includes(action)) return [];
+      // NFC liest manchmal zweimal: gleiche Aktion kurz hintereinander ignorieren
+      const last = JSON.parse(localStorage.getItem(WORK_LAST_KEY) || 'null');
+      const nowMs = Date.now();
+      if (last && last.a === action && nowMs - last.ms < WORK_DEBOUNCE_MS) return [];
+      localStorage.setItem(WORK_LAST_KEY, JSON.stringify({ a: action, ms: nowMs }));
+      return [this.work.apply(action, WorkTime.stamp()).message];
+    } catch (e) { return []; }
+  }
+
+  /** Vorgemerkte Aktionen der Vorversion (Warteschlange) einmalig übernehmen */
+  applyOldQueue() {
+    try {
+      const list = JSON.parse(localStorage.getItem(WORK_QUEUE_KEY) || '[]');
+      localStorage.removeItem(WORK_QUEUE_KEY);
+      return (Array.isArray(list) ? list : [])
+        .filter(i => i && WORK_ACTIONS.includes(i.a) && WorkTime.valid(i.t))
+        .sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0))
+        .map(i => this.work.apply(i.a, i.t).message);
+    } catch (e) { return []; }
   }
 
   /** Kurze Hinweismeldung unten einblenden */
@@ -2466,7 +2640,7 @@ class App {
 
   /** Standort & Wetter für heute speichern (automatisch beim Öffnen oder manuell per Button) */
   async recordEnv(manual = false) {
-    if (!this.vault.unlocked || this._envBusy) return;
+    if (this._envBusy) return;
     if (!manual && (!this.autoEnv || !this.env.needsUpdate())) return;
     this._envBusy = true;
     this.envStatus = 'busy';
@@ -2479,7 +2653,7 @@ class App {
 
   /** Karte "Ort & Wetter" auf der Startseite neu zeichnen, falls sie gerade sichtbar ist */
   refreshEnvCard() {
-    if (this.tab === 'day' && this.vault.unlocked && this.views.day.envBox) this.views.day.refreshEnv();
+    if (this.tab === 'day' && this.views.day.envBox) this.views.day.refreshEnv();
   }
 
   /* Alte, unverschlüsselte Daten (Version 1 der App) einmalig übernehmen */
@@ -2494,7 +2668,8 @@ class App {
 
   /** Tab wechseln; beim Tippen auf "Tagebuch" in der Leiste geht es zu heute */
   go(tab, fromTabBar = false) {
-    if (!this.vault.unlocked) return;
+    // Gesperrt sind nur Verlauf, Kacheln und Statistik (vergangene Tage) – dafür erscheint die Passwortabfrage
+    if (!this.vault.unlocked && !['day', 'more'].includes(tab)) { this.requestUnlock(tab); return; }
     if (tab === 'day' && fromTabBar) this.currentDate = DateUtil.today();
     this.tab = tab;
     this.render();
