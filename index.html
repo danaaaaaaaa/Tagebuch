@@ -320,6 +320,9 @@ textarea { min-height: 150px; resize: vertical; }
 .wrow.miss .wdur { color: var(--danger); font-size: 12px; }
 .pauserow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 2px 14px; font-weight: 600; }
 .pauserow input { width: 96px; text-align: center; }
+.wwrap { margin-bottom: 12px; }
+.wwrap .wrow { margin-bottom: 6px; }
+.placesel { width: auto; padding: 7px 12px; font-size: 14px; border-radius: 12px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .bar .lbl.short { width: 28px; }
 
@@ -436,6 +439,8 @@ const ENV_STATUS_TEXT = {
 /** Arbeitszeit: erlaubte Aktionen aus dem Kurzbefehl/NFC-Link (?arbeit=...) */
 const WORK_ACTIONS = ['start', 'ende', 'toggle'];
 const WORK_LABELS = { start: 'Beginn', ende: 'Ende', toggle: 'Stempelung' };
+/** Arbeitsorte (Feld "o" eines Zeitblocks); ohne Angabe = Ort unbekannt */
+const WORK_PLACES = { buero: 'Büro', ho: 'Homeoffice' };
 /** Alte Warteschlange (frühere Version); wird beim Start einmalig übernommen und gelöscht */
 const WORK_QUEUE_KEY = 'tagebuch.workQueue';
 /** Ungeschützter Bereich: Einträge ab heute (und laufende Arbeitszeit-Blöcke) sowie die Namen bekannter Ereignisse */
@@ -1008,7 +1013,9 @@ class DiaryStore {
     for (const s of work.sessions) {
       if (!s || !WorkTime.valid(s.s)) continue;
       // Das Format ist so gewählt, dass der Textvergleich der zeitlichen Reihenfolge entspricht
-      sessions.push({ s: s.s, e: WorkTime.valid(s.e) && s.e >= s.s ? s.e : null });
+      const blk = { s: s.s, e: WorkTime.valid(s.e) && s.e >= s.s ? s.e : null };
+      if (WORK_PLACES[s.o]) blk.o = s.o;
+      sessions.push(blk);
     }
     if (!sessions.length) return null;
     sessions.sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : 0));
@@ -1114,6 +1121,8 @@ class Statistics {
       byMonth: Array(12).fill(0), byYear: {},
       byWeekday: Array.from({ length: 7 }, () => ({ min: 0, days: 0 })), // Montag = 0
       incomplete: [],
+      places: { buero: { days: 0, min: 0 }, ho: { days: 0, min: 0 }, none: { days: 0, min: 0 } },
+      placeByMonth: Array.from({ length: 12 }, () => ({ buero: 0, ho: 0 })),
     };
     for (const key of this.store.keys()) {
       if (key < start || key > end) continue;
@@ -1123,6 +1132,13 @@ class Statistics {
       if (work.sessions.some(s => !s.e && !WorkService.isRunning(s, now))) r.incomplete.push(key);
       const closed = work.sessions.filter(s => s.e);
       if (!closed.length) continue;
+      // Büro/Homeoffice: Ein Tag zählt bei jedem Ort, an dem er einen abgeschlossenen Block hat (Stunden brutto)
+      const month = Number(key.slice(5, 7)) - 1;
+      for (const k of new Set(closed.map(x => x.o || 'none'))) {
+        r.places[k].days++;
+        r.places[k].min += closed.filter(x => (x.o || 'none') === k).reduce((a, x) => a + Math.max(0, WorkTime.minutes(x.s, x.e)), 0);
+        if (k !== 'none') r.placeByMonth[month][k]++;
+      }
       const net = WorkService.net(work);
       r.days++;
       r.totalMin += net;
@@ -1362,7 +1378,7 @@ class WorkService {
   }
   /** Kurztext, z. B. "08:00–12:00, 13:00–17:00 · 7:00 h" */
   static summary(work) {
-    const spans = work.sessions.map(s => `${WorkTime.timeOf(s.s)}–${s.e ? WorkTime.timeOf(s.e) : '…'}`).join(', ');
+    const spans = work.sessions.map(s => `${WorkTime.timeOf(s.s)}–${s.e ? WorkTime.timeOf(s.e) : '…'}${s.o ? ` ${WORK_PLACES[s.o]}` : ''}`).join(', ');
     return work.sessions.some(s => s.e) ? `${spans} · ${WorkTime.fmtDur(WorkService.net(work))} h` : spans;
   }
 
@@ -1391,13 +1407,13 @@ class WorkService {
   /* ----- Aktionen per Knopfdruck, Kurzbefehl oder NFC-Tag (liefern { ok, message }) ----- */
 
   /** Beginn erfassen */
-  start(stamp) {
+  start(stamp, place) {
     const open = this.findOpen();
     if (open && WorkService.isRunning(open.s, stamp)) {
       return { ok: false, message: `Beginn nicht gespeichert: Es läuft bereits ein Zeitblock seit ${WorkTime.timeOf(open.s.s)}.` };
     }
-    this._write(WorkTime.dayOf(stamp), w => w.sessions.push({ s: stamp, e: null }));
-    return { ok: true, message: `Arbeitsbeginn ${WorkTime.timeOf(stamp)} gespeichert` };
+    this._write(WorkTime.dayOf(stamp), w => w.sessions.push(WORK_PLACES[place] ? { s: stamp, e: null, o: place } : { s: stamp, e: null }));
+    return { ok: true, message: `Arbeitsbeginn ${WorkTime.timeOf(stamp)}${WORK_PLACES[place] ? ` (${WORK_PLACES[place]})` : ''} gespeichert` };
   }
 
   /** Ende erfassen (schließt den laufenden Block, auch über Mitternacht) */
@@ -1409,19 +1425,20 @@ class WorkService {
     }
     if (stamp < open.s.s) return { ok: false, message: 'Arbeitsende nicht gespeichert: Es liegt vor dem Beginn.' };
     this._write(open.key, w => { w.sessions[open.index].e = stamp; });
-    return { ok: true, message: `Arbeitsende ${WorkTime.timeOf(stamp)} gespeichert · ${WorkTime.fmtDur(WorkTime.minutes(open.s.s, stamp))} h` };
+    return { ok: true, message: `Arbeitsende ${WorkTime.timeOf(stamp)} gespeichert · ${WorkTime.fmtDur(WorkTime.minutes(open.s.s, stamp))} h${open.s.o ? ` (${WORK_PLACES[open.s.o]})` : ''}` };
   }
 
   /** Umschalten: läuft ein Block, wird er beendet, sonst beginnt ein neuer */
-  toggle(stamp) {
+  toggle(stamp, place) {
     const open = this.findOpen();
-    return open && WorkService.isRunning(open.s, stamp) ? this.end(stamp) : this.start(stamp);
+    return open && WorkService.isRunning(open.s, stamp) ? this.end(stamp) : this.start(stamp, place);
   }
 
-  apply(action, stamp) {
-    if (action === 'start') return this.start(stamp);
+  /** Aktion ausführen; place (optional) = Arbeitsort für einen neuen Beginn */
+  apply(action, stamp, place) {
+    if (action === 'start') return this.start(stamp, place);
     if (action === 'ende') return this.end(stamp);
-    return this.toggle(stamp);
+    return this.toggle(stamp, place);
   }
 
   /* ----- Manuelle Bearbeitung (Uhrzeiten als "HH:MM"; Ende vor Beginn = Folgetag) ----- */
@@ -1438,6 +1455,14 @@ class WorkService {
       if (!s) return;
       s.s = `${key}T${startTime}`;
       s.e = endTime ? WorkTime.endStamp(key, startTime, endTime) : null;
+    }, false);
+  }
+  /** Arbeitsort eines Blocks setzen (leer = nicht angegeben) */
+  setPlace(key, index, place) {
+    this._write(key, w => {
+      const b = w.sessions[index];
+      if (!b) return;
+      if (WORK_PLACES[place]) b.o = place; else delete b.o;
     }, false);
   }
   removeSession(key, index) { this._write(key, w => { w.sessions.splice(index, 1); }, false); }
@@ -1501,6 +1526,7 @@ class CloudInbox {
             $id: {
               '.validate': "newData.hasChildren(['a','ts']) && newData.child('a').val().matches(/^(start|ende|toggle)$/) && newData.child('ts').isNumber()",
               a: { '.validate': true }, ts: { '.validate': true },
+              o: { '.validate': "newData.val() == 'buero' || newData.val() == 'ho'" },
               $other: { '.validate': false },
             },
           },
@@ -1509,7 +1535,7 @@ class CloudInbox {
     }, null, 2);
   }
   /** Text für den Kurzbefehl (Anfragetext, die Server-Uhrzeit trägt Firebase selbst ein) */
-  static body(action) { return `{"a":"${action}","ts":{".sv":"timestamp"}}`; }
+  static body(action, place) { return `{"a":"${action}",${WORK_PLACES[place] ? `"o":"${place}",` : ''}"ts":{".sv":"timestamp"}}`; }
 
   /** Alle Einträge holen: [{ id, a, ts, ok }] nach Zeit sortiert; wirft bei Netz-/Zugriffsfehlern */
   static async fetchAll(cfg) {
@@ -1519,7 +1545,8 @@ class CloudInbox {
     if (!data || typeof data !== 'object') return [];
     // ungültige Einträge werden mitgeliefert (ok=false), damit der Briefkasten auch davon geleert wird
     return Object.entries(data)
-      .map(([id, v]) => ({ id, a: v && v.a, ts: v && v.ts, ok: !!v && WORK_ACTIONS.includes(v.a) && typeof v.ts === 'number' && isFinite(v.ts) }))
+      .map(([id, v]) => ({ id, a: v && v.a, ts: v && v.ts, o: v && WORK_PLACES[v.o] ? v.o : undefined,
+        ok: !!v && WORK_ACTIONS.includes(v.a) && typeof v.ts === 'number' && isFinite(v.ts) && (v.o === undefined || !!WORK_PLACES[v.o]) }))
       .sort((x, y) => (x.ok ? x.ts : Infinity) - (y.ok ? y.ts : Infinity));
   }
   /** Einen Stempel in der Cloud löschen */
@@ -1583,7 +1610,7 @@ class Exporter {
 
   /** Arbeitszeiten: eine Zeile pro Tag (Dauer als Dezimalzahl und als h:mm) */
   static workCsv(store) {
-    const rows = [['Datum', 'Wochentag', 'Beginn', 'Ende', 'Zeitblöcke', 'Pause (min)', 'Arbeitszeit (Std)', 'Arbeitszeit (h:mm)', 'Hinweis']];
+    const rows = [['Datum', 'Wochentag', 'Beginn', 'Ende', 'Zeitblöcke', 'Pause (min)', 'Arbeitszeit (Std)', 'Arbeitszeit (h:mm)', 'Hinweis', 'Ort']];
     for (const key of store.keys()) {
       const w = store.getWork(key);
       if (!w) continue;
@@ -1597,6 +1624,7 @@ class Exporter {
         closed.length ? (net / 60).toFixed(2).replace('.', ',') : '', // Dezimalstunden mit Komma für Excel
         closed.length ? WorkTime.fmtDur(net) : '',
         w.sessions.some(s => !s.e) ? 'Ende fehlt' : '',
+        [...new Set(w.sessions.map(s => s.o).filter(Boolean))].map(k => WORK_PLACES[k]).join(' + '),
       ]);
     }
     return Exporter.toCsv(rows);
@@ -1809,11 +1837,13 @@ class DayView {
     }
 
     if (isToday) {
-      parts.push(running
-        ? h('button', { class: 'btn block', type: 'button',
-            onclick: () => this.workAction(() => svc.end(WorkTime.stamp())) }, 'Jetzt beenden')
-        : h('button', { class: 'btn block', type: 'button',
-            onclick: () => this.workAction(() => svc.start(WorkTime.stamp())) }, 'Jetzt starten'));
+      if (running) {
+        parts.push(h('button', { class: 'btn block', type: 'button',
+          onclick: () => this.workAction(() => svc.end(WorkTime.stamp())) }, 'Jetzt beenden'));
+      } else {
+        parts.push(...Object.entries(WORK_PLACES).map(([pk, pl]) => h('button', { class: 'btn block', type: 'button',
+          onclick: () => this.workAction(() => svc.start(WorkTime.stamp(), pk)) }, `Starten · ${pl}`)));
+      }
     }
     parts.push(h('button', { class: 'btn secondary block', type: 'button', onclick: () => {
       const d = svc.defaultTimes();
@@ -1879,7 +1909,11 @@ class DayView {
     };
     startIn.addEventListener('change', commit);
     if (endIn) endIn.addEventListener('change', commit);
-    return row;
+    const placeSel = h('select', { class: 'placesel', 'aria-label': 'Arbeitsort' },
+      h('option', { value: '', selected: !s.o }, 'Ort: nicht angegeben'),
+      ...Object.entries(WORK_PLACES).map(([k, l]) => h('option', { value: k, selected: s.o === k }, l)));
+    placeSel.addEventListener('change', () => svc.setPlace(key, idx, placeSel.value));
+    return h('div', { class: 'wwrap' }, row, placeSel);
   }
 
   /** Aktion (Jetzt starten/beenden) ausführen, Ergebnis melden und Anzeige aktualisieren */
@@ -2207,6 +2241,26 @@ class StatsView {
         kv('Längster Tag', `${dur(ws.longest.min)} · ${DateUtil.short(ws.longest.key)}`),
         kv('Kürzester Tag', `${dur(ws.shortest.min)} · ${DateUtil.short(ws.shortest.key)}`));
 
+      // Büro und Homeoffice: Anzahl Tage und Stunden (brutto)
+      const pl = ws.places;
+      if (pl.buero.days || pl.ho.days) {
+        const tage = n => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
+        const known = pl.buero.days + pl.ho.days;
+        card.append(
+          h('h2', { style: 'margin-top:18px' }, 'Büro und Homeoffice'),
+          kv('Im Büro', `${tage(pl.buero.days)} · ${dur(pl.buero.min)}`),
+          kv('Im Homeoffice', `${tage(pl.ho.days)} · ${dur(pl.ho.min)}`),
+          pl.none.days ? kv('Ohne Ortsangabe', tage(pl.none.days)) : null,
+          kv('Büro-Anteil', `${Math.round((pl.buero.days / known) * 100)} % der Tage mit Ort`));
+        if (yr !== 'all') {
+          const rows = ws.placeByMonth.map((m, i) => ({ m, i })).filter(x => x.m.buero || x.m.ho);
+          card.append(h('div', { style: 'height:8px' }),
+            ...rows.map(x => kv(MONTHS_SHORT[x.i], `Büro ${x.m.buero} · Homeoffice ${x.m.ho}`)));
+        }
+        card.append(h('div', { class: 'hint', style: 'margin-top:6px' },
+          'Stunden ohne Pausenabzug. Ein Tag mit Büro und Homeoffice zählt bei beiden.'));
+      }
+
       // Balken: Stunden je Monat (einzelnes Jahr) bzw. je Jahr (alle Jahre)
       const items = yr === 'all'
         ? Object.keys(ws.byYear).sort().map(y => ({ label: y, min: ws.byYear[y] }))
@@ -2428,8 +2482,8 @@ class MoreView {
   /** Arbeitszeit per NFC-Tag/Kurzbefehl: Links zum Kopieren und Hinweise */
   buildWorkCard() {
     const base = location.origin + location.pathname.replace(/index\.html$/, '');
-    const copy = async action => {
-      const url = `${base}?arbeit=${action}`;
+    const copy = async (action, ort = '') => {
+      const url = `${base}?arbeit=${action}${ort ? `&ort=${ort}` : ''}`;
       try { await navigator.clipboard.writeText(url); this.app.toast('Link kopiert'); }
       catch (e) { prompt('Link zum Kopieren:', url); }
     };
@@ -2446,7 +2500,9 @@ class MoreView {
         'Nutze das Tagebuch für NFC daher in Safari (Lesezeichen) oder öffne den Link dort.') : null,
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle') }, 'Link kopieren: Beginn/Ende abwechselnd'),
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('start') }, 'Link kopieren: nur Beginn'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('ende') }, 'Link kopieren: nur Ende'));
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('ende') }, 'Link kopieren: nur Ende'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle', 'buero') }, 'Link kopieren: Büro abwechselnd'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle', 'ho') }, 'Link kopieren: Homeoffice abwechselnd'));
   }
 
   /** Briefkasten (Firebase): Einrichtung, Kopiervorlagen für den Kurzbefehl, Abholen */
@@ -2490,9 +2546,11 @@ class MoreView {
       save, gen, pull, msg,
       h('div', { class: 'hint', style: 'margin:4px 0 8px' }, 'Kopiervorlagen für den Kurzbefehl:'),
       h('button', { class: 'btn secondary block', type: 'button', onclick: need(c => copy(CloudInbox.endpoint(c), 'Adresse')) }, 'Adresse (POST) kopieren'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body('toggle'), 'Text')) }, 'Text kopieren: Beginn/Ende abwechselnd'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body('start'), 'Text')) }, 'Text kopieren: nur Beginn'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body('ende'), 'Text')) }, 'Text kopieren: nur Ende'),
+      ...Object.entries(WORK_PLACES).flatMap(([pk, pl]) => [
+        h('div', { class: 'hint', style: 'margin:10px 0 6px;font-weight:700' }, `${pl}:`),
+        ...[['toggle', 'Beginn/Ende abwechselnd (ein Tag pro Ort)'], ['start', 'nur Beginn'], ['ende', 'nur Ende']].map(([a, label]) =>
+          h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body(a, pk), 'Text')) }, `Text kopieren: ${label}`)),
+      ]),
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(CloudInbox.rules(), 'Regeln') }, 'Datenbank-Regeln kopieren'),
       h('div', { class: 'hint' },
         'Wer Adresse und Code kennt, kann Stempel einlegen und lesen. Halte den Code geheim. Übertragen werden nur Aktion und Uhrzeit, keine Tagebuchinhalte.'));
@@ -2737,16 +2795,18 @@ class App {
    */
   applyWorkIntent() {
     try {
-      const action = new URLSearchParams(location.search).get('arbeit');
+      const params = new URLSearchParams(location.search);
+      const action = params.get('arbeit');
       if (action === null) return [];
+      const place = WORK_PLACES[params.get('ort')] ? params.get('ort') : undefined;
       history.replaceState(null, '', location.pathname + location.hash);
       if (!WORK_ACTIONS.includes(action)) return [];
       // NFC liest manchmal zweimal: gleiche Aktion kurz hintereinander ignorieren
       const last = JSON.parse(localStorage.getItem(WORK_LAST_KEY) || 'null');
       const nowMs = Date.now();
-      if (last && last.a === action && nowMs - last.ms < WORK_DEBOUNCE_MS) return [];
-      localStorage.setItem(WORK_LAST_KEY, JSON.stringify({ a: action, ms: nowMs }));
-      return [this.work.apply(action, WorkTime.stamp()).message];
+      if (last && last.a === action && last.o === place && nowMs - last.ms < WORK_DEBOUNCE_MS) return [];
+      localStorage.setItem(WORK_LAST_KEY, JSON.stringify({ a: action, o: place, ms: nowMs }));
+      return [this.work.apply(action, WorkTime.stamp(), place).message];
     } catch (e) { return []; }
   }
 
@@ -2766,8 +2826,8 @@ class App {
       let last = null;
       for (const it of fresh) {
         // gleiche Aktion kurz hintereinander = doppeltes Auslesen des NFC-Tags
-        const dup = last && last.a === it.a && it.ts - last.ts < WORK_DEBOUNCE_MS;
-        if (!dup) messages.push(this.work.apply(it.a, WorkTime.stamp(new Date(it.ts))).message);
+        const dup = last && last.a === it.a && last.o === it.o && it.ts - last.ts < WORK_DEBOUNCE_MS;
+        if (!dup) messages.push(this.work.apply(it.a, WorkTime.stamp(new Date(it.ts)), it.o).message);
         last = it;
       }
       if (fresh.length) {
