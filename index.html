@@ -440,6 +440,9 @@ const WORK_LABELS = { start: 'Beginn', ende: 'Ende', toggle: 'Stempelung' };
 const WORK_QUEUE_KEY = 'tagebuch.workQueue';
 /** Ungeschützter Bereich: Einträge ab heute (und laufende Arbeitszeit-Blöcke) sowie die Namen bekannter Ereignisse */
 const LIVE_KEY = 'tagebuch.live';
+/** Briefkasten: Einstellungen (Datenbank-Adresse + Code) und bereits übernommene Stempel-IDs */
+const SYNC_KEY = 'tagebuch.sync';
+const SYNC_DONE_KEY = 'tagebuch.syncDone';
 const CATALOG_KEY = 'tagebuch.catalog';
 const WORK_LAST_KEY = 'tagebuch.workLast';
 /** Gleiche Aktion innerhalb dieser Zeit gilt als doppelte Auslösung (NFC liest manchmal zweimal) */
@@ -1454,6 +1457,85 @@ class WorkService {
   }
 }
 
+/* ---------- 5d. CloudInbox (Briefkasten für NFC-Stempel) ---------- */
+
+/**
+ * Der Kurzbefehl schickt Stempel (Aktion + Server-Zeit) an eine Firebase Realtime Database:
+ *   POST  <Datenbank>/inbox/<Code>.json   { "a": "toggle", "ts": {".sv": "timestamp"} }
+ * Die App holt sie ab, trägt sie lokal ein und löscht sie danach in der Cloud.
+ * Es gibt kein Firebase-SDK; nur einfache fetch-Aufrufe. Dauerhaft liegt nichts in der Cloud.
+ */
+class CloudInbox {
+  /** Gespeicherte Einstellungen { url, secret } oder null */
+  static read() {
+    try {
+      const c = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
+      return c && CloudInbox.valid(c) ? c : null;
+    } catch (e) { return null; }
+  }
+  static save(cfg) { localStorage.setItem(SYNC_KEY, JSON.stringify(cfg)); }
+  static clear() { localStorage.removeItem(SYNC_KEY); }
+  /** Adresse (https, firebaseio.com oder firebasedatabase.app) und Code (mind. 24 Zeichen) prüfen */
+  static valid(c) {
+    return !!c && /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$/.test(c.url || '')
+      && /^[A-Za-z0-9_-]{24,}$/.test(c.secret || '');
+  }
+  /** Adresse bereinigen (Leerzeichen, Schrägstrich am Ende) */
+  static cleanUrl(u) { return String(u || '').trim().replace(/\/+$/, ''); }
+  /** Zufälliger Code (32 Zeichen) */
+  static newSecret() {
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    return b64enc(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  static endpoint(cfg, id = '') { return `${cfg.url}/inbox/${cfg.secret}${id ? '/' + id : ''}.json`; }
+
+  /** Rohtext für die Datenbank-Regeln (nur der Pfad mit langem Code ist les-/schreibbar) */
+  static rules() {
+    return JSON.stringify({
+      rules: {
+        '.read': false, '.write': false,
+        inbox: {
+          $secret: {
+            '.read': '$secret.length >= 24',
+            '.write': '$secret.length >= 24',
+            $id: {
+              '.validate': "newData.hasChildren(['a','ts']) && newData.child('a').val().matches(/^(start|ende|toggle)$/) && newData.child('ts').isNumber()",
+              a: { '.validate': true }, ts: { '.validate': true },
+              $other: { '.validate': false },
+            },
+          },
+        },
+      },
+    }, null, 2);
+  }
+  /** Text für den Kurzbefehl (Anfragetext, die Server-Uhrzeit trägt Firebase selbst ein) */
+  static body(action) { return `{"a":"${action}","ts":{".sv":"timestamp"}}`; }
+
+  /** Alle Einträge holen: [{ id, a, ts, ok }] nach Zeit sortiert; wirft bei Netz-/Zugriffsfehlern */
+  static async fetchAll(cfg) {
+    const res = await fetch(CloudInbox.endpoint(cfg), { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'Zugriff verweigert (Regeln/Code prüfen)' : `Fehler ${res.status}`);
+    const data = await res.json();
+    if (!data || typeof data !== 'object') return [];
+    // ungültige Einträge werden mitgeliefert (ok=false), damit der Briefkasten auch davon geleert wird
+    return Object.entries(data)
+      .map(([id, v]) => ({ id, a: v && v.a, ts: v && v.ts, ok: !!v && WORK_ACTIONS.includes(v.a) && typeof v.ts === 'number' && isFinite(v.ts) }))
+      .sort((x, y) => (x.ok ? x.ts : Infinity) - (y.ok ? y.ts : Infinity));
+  }
+  /** Einen Stempel in der Cloud löschen */
+  static async remove(cfg, id) {
+    const res = await fetch(CloudInbox.endpoint(cfg, id), { method: 'DELETE' });
+    if (!res.ok) throw new Error(`Löschen fehlgeschlagen (${res.status})`);
+  }
+  /** IDs bereits übernommener Stempel (schützt vor Doppelübernahme, falls das Löschen scheiterte) */
+  static done() {
+    try { const d = JSON.parse(localStorage.getItem(SYNC_DONE_KEY) || '[]'); return Array.isArray(d) ? d : []; } catch (e) { return []; }
+  }
+  static markDone(ids) {
+    try { localStorage.setItem(SYNC_DONE_KEY, JSON.stringify([...CloudInbox.done(), ...ids].slice(-100))); } catch (e) { /* egal */ }
+  }
+}
+
 /* ---------- 6. Exporter ---------- */
 
 class Exporter {
@@ -2271,7 +2353,7 @@ class MoreView {
 
     // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
     const open = this.app.vault.unlocked;
-    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildWorkCard(),
+    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildWorkCard(), this.buildInboxCard(),
       open ? [exportCard, backupCard, infoCard] : null);
   }
 
@@ -2365,6 +2447,55 @@ class MoreView {
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle') }, 'Link kopieren: Beginn/Ende abwechselnd'),
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('start') }, 'Link kopieren: nur Beginn'),
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('ende') }, 'Link kopieren: nur Ende'));
+  }
+
+  /** Briefkasten (Firebase): Einrichtung, Kopiervorlagen für den Kurzbefehl, Abholen */
+  buildInboxCard() {
+    const cfg = CloudInbox.read();
+    const url = h('input', { type: 'text', placeholder: 'Datenbank-Adresse (https://…firebasedatabase.app)', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    const secret = h('input', { type: 'text', placeholder: 'Geheimer Code (mind. 24 Zeichen)', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    url.value = cfg ? cfg.url : '';
+    secret.value = cfg ? cfg.secret : '';
+    const msg = h('div', { class: 'hint', style: 'margin-bottom:10px' }, this.app.syncStatus || '');
+    const copy = async (text, label) => {
+      try { await navigator.clipboard.writeText(text); this.app.toast(`${label} kopiert`); }
+      catch (e) { prompt(`${label} zum Kopieren:`, text); }
+    };
+    const saved = () => CloudInbox.read();
+
+    const save = h('button', { class: 'btn block', type: 'button', onclick: async () => {
+      const c = { url: CloudInbox.cleanUrl(url.value), secret: secret.value.trim() };
+      if (!c.url && !c.secret) { CloudInbox.clear(); msg.textContent = 'Briefkasten ausgeschaltet.'; return; }
+      if (!CloudInbox.valid(c)) { msg.textContent = 'Adresse oder Code ungültig. Die Adresse endet auf firebasedatabase.app oder firebaseio.com, der Code hat mindestens 24 Zeichen (nur Buchstaben, Ziffern, - und _).'; return; }
+      CloudInbox.save(c);
+      msg.textContent = 'Gespeichert. Prüfe Briefkasten …';
+      await this.app.syncInbox(true);
+      msg.textContent = this.app.syncStatus || 'Gespeichert.';
+    } }, 'Speichern');
+    const gen = h('button', { class: 'btn secondary block', type: 'button', onclick: () => { secret.value = CloudInbox.newSecret(); } }, 'Code erzeugen');
+    const pull = h('button', { class: 'btn secondary block', type: 'button', onclick: async () => {
+      if (!saved()) { msg.textContent = 'Bitte zuerst Adresse und Code speichern.'; return; }
+      msg.textContent = 'Hole Stempel …';
+      await this.app.syncInbox(true);
+      msg.textContent = this.app.syncStatus;
+    } }, 'Jetzt abholen');
+    const need = fn => () => { const c = saved(); if (!c) { msg.textContent = 'Bitte zuerst Adresse und Code speichern.'; return; } fn(c); };
+
+    return h('div', { class: 'card' },
+      h('h2', {}, 'NFC-Briefkasten (Firebase)'),
+      h('div', { class: 'hint', style: 'margin-bottom:12px' },
+        'Der Kurzbefehl legt nur Aktion und Uhrzeit in einem Firebase-Briefkasten ab, ohne Safari zu öffnen. Die App holt die Stempel beim Öffnen ab, trägt sie lokal ein ' +
+        'und löscht sie danach in der Cloud. Alles andere bleibt auf dem iPhone.'),
+      h('div', { class: 'stack' }, url, secret),
+      save, gen, pull, msg,
+      h('div', { class: 'hint', style: 'margin:4px 0 8px' }, 'Kopiervorlagen für den Kurzbefehl:'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: need(c => copy(CloudInbox.endpoint(c), 'Adresse')) }, 'Adresse (POST) kopieren'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body('toggle'), 'Text')) }, 'Text kopieren: Beginn/Ende abwechselnd'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body('start'), 'Text')) }, 'Text kopieren: nur Beginn'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body('ende'), 'Text')) }, 'Text kopieren: nur Ende'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(CloudInbox.rules(), 'Regeln') }, 'Datenbank-Regeln kopieren'),
+      h('div', { class: 'hint' },
+        'Wer Adresse und Code kennt, kann Stempel einlegen und lesen. Halte den Code geheim. Übertragen werden nur Aktion und Uhrzeit, keine Tagebuchinhalte.'));
   }
 
   /** Backup einspielen (verschlüsselt oder altes unverschlüsseltes). Gibt eine Statusmeldung zurück. */
@@ -2481,6 +2612,8 @@ class App {
     this.currentDate = DateUtil.today();
     this.tab = 'day';
     this.pendingTab = null;   // Reiter, der nach dem Entsperren geöffnet wird
+    this.syncStatus = '';     // Ergebnis der letzten Briefkasten-Abholung
+    this._syncBusy = false;
     this.hiddenAt = null;
     this.saveErrorShown = false;
     this.autoEnv = localStorage.getItem('tagebuch.autoEnv') !== '0'; // Standort/Wetter automatisch speichern
@@ -2523,7 +2656,7 @@ class App {
     // Ungeschützten Bereich laden; NFC-/Kurzbefehl-Aufruf wird sofort ohne Passwort gespeichert
     this.store.loadLive();
     const messages = [...this.applyOldQueue(), ...this.applyWorkIntent()];
-    if (this.vault.exists()) { this.render(); this.recordEnv(); }
+    if (this.vault.exists()) { this.render(); this.recordEnv(); this.syncInbox(); }
     else this.lockScreen.show('setup');           // erstes Passwort festlegen
     this.toast(messages.join('\n'), 7000);
 
@@ -2535,6 +2668,7 @@ class App {
       } else if (this.hiddenAt !== null) {
         const secs = (Date.now() - this.hiddenAt) / 1000;
         this.hiddenAt = null;
+        this.syncInbox();
         if (this.vault.unlocked && this.lockDelay >= 0 && secs >= this.lockDelay) this.lockNow();
         else {
           // gesperrt und neuer Tag angebrochen: wieder auf "heute"
@@ -2614,6 +2748,44 @@ class App {
       localStorage.setItem(WORK_LAST_KEY, JSON.stringify({ a: action, ms: nowMs }));
       return [this.work.apply(action, WorkTime.stamp()).message];
     } catch (e) { return []; }
+  }
+
+  /**
+   * Briefkasten abholen: neue NFC-Stempel aus der Cloud lokal eintragen, speichern und erst danach in der Cloud löschen.
+   * Läuft ohne Passwort (wie der heutige Tag). manual=true zeigt auch "nichts Neues" an.
+   */
+  async syncInbox(manual = false) {
+    const cfg = CloudInbox.read();
+    if (!cfg || this._syncBusy) return;
+    this._syncBusy = true;
+    try {
+      const items = await CloudInbox.fetchAll(cfg);
+      const done = new Set(CloudInbox.done());
+      const fresh = items.filter(i => i.ok && !done.has(i.id));
+      const messages = [];
+      let last = null;
+      for (const it of fresh) {
+        // gleiche Aktion kurz hintereinander = doppeltes Auslesen des NFC-Tags
+        const dup = last && last.a === it.a && it.ts - last.ts < WORK_DEBOUNCE_MS;
+        if (!dup) messages.push(this.work.apply(it.a, WorkTime.stamp(new Date(it.ts))).message);
+        last = it;
+      }
+      if (fresh.length) {
+        await this.store.flush();                     // erst sicher lokal speichern …
+        CloudInbox.markDone(fresh.map(i => i.id));
+      }
+      for (const it of items) await CloudInbox.remove(cfg, it.id); // … dann den Briefkasten leeren
+      this.syncStatus = messages.length
+        ? `${messages.length} Stempel übernommen.`
+        : (manual ? 'Keine neuen Stempel.' : this.syncStatus);
+      if (messages.length) {
+        this.toast(messages.join('\n'), 7000);
+        if (this.tab === 'day') this.render();
+      }
+    } catch (e) {
+      this.syncStatus = `Briefkasten nicht erreichbar: ${e && e.message ? e.message : 'kein Internet?'}`;
+    }
+    this._syncBusy = false;
   }
 
   /** Vorgemerkte Aktionen der Vorversion (Warteschlange) einmalig übernehmen */
