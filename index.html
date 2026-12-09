@@ -2403,7 +2403,7 @@ class MoreView {
 
     // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
     const open = this.app.vault.unlocked;
-    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildWorkCard(), this.buildInboxCard(),
+    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildInboxCard(),
       open ? [exportCard, backupCard, infoCard] : null);
   }
 
@@ -2487,23 +2487,6 @@ class MoreView {
       h('div', { class: 'stack' }, sel),
       now, msg,
       this.app.vault.unlocked ? del : null);
-  }
-
-  /** Arbeitszeit per NFC-Tag: Links zum Kopieren (je Ort Beginn und Ende) */
-  buildWorkCard() {
-    const base = location.origin + location.pathname.replace(/index\.html$/, '');
-    const copy = async (action, ort) => {
-      const url = `${base}?arbeit=${action}&ort=${ort}`;
-      try { await navigator.clipboard.writeText(url); this.app.toast('Link kopiert'); }
-      catch (e) { prompt('Link zum Kopieren:', url); }
-    };
-    return h('div', { class: 'card' },
-      infoHead('Arbeitszeit per NFC-Tag',
-        'Ein Kurzbefehl öffnet beim Scannen des NFC-Tags einen dieser Links. Die Uhrzeit wird sofort und ohne Passwort im heutigen Tag gespeichert. ' +
-        'Ein laufender Zeitblock bleibt bis zum Stempel-Ende ungeschützt, danach wird er wie alle vergangenen Tage verschlüsselt.'),
-      dropdown('Links zum Kopieren',
-        ...Object.entries(WORK_PLACES).flatMap(([pk, pl]) => [['start', 'Beginn'], ['ende', 'Ende']].map(([a, label]) =>
-          h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(a, pk) }, `${pl} – ${label}`)))));
   }
 
   /** Schnell-Einträge per Kurzbefehl über den Firebase-Briefkasten: Einrichtung und Abholen */
