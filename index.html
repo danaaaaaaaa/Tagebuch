@@ -1539,6 +1539,15 @@ class CloudInbox {
   /** Text für den Kurzbefehl (Anfragetext); die Server-Uhrzeit trägt Firebase selbst ein */
   static body(action, place) { return `{"a":"${action}",${WORK_PLACES[place] ? `"o":"${place}",` : ''}"ts":{".sv":"timestamp"}}`; }
 
+  /** Ist ein Briefkasten-Eintrag gültig? (Stempel mit optionalem Ort, Ereignis/Notiz mit Text, Stimmung 1–5) */
+  static validItem(v) {
+    if (!v || typeof v.ts !== 'number' || !isFinite(v.ts)) return false;
+    if (WORK_ACTIONS.includes(v.a)) return v.o === undefined || !!WORK_PLACES[v.o];
+    if (v.a === 'stimmung') return Number.isInteger(v.m) && v.m >= 1 && v.m <= 5;
+    if (v.a === 'ereignis' || v.a === 'notiz') return typeof v.t === 'string' && v.t.trim() !== '' && v.t.length <= 500;
+    return false;
+  }
+
   /** Alle Einträge holen: [{ id, a, ts, ok }] nach Zeit sortiert; wirft bei Netz-/Zugriffsfehlern */
   static async fetchAll(cfg) {
     const res = await fetch(CloudInbox.endpoint(cfg), { cache: 'no-store' });
