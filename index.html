@@ -96,7 +96,7 @@ button:active { transform: scale(.97); }
 .s { color: var(--muted); font-size: 13px; }
 
 /* Formularfelder (16px verhindert Zoomen auf dem iPhone) */
-input[type=text], input[type=search], input[type=password], select, textarea {
+input[type=text], input[type=search], input[type=password], input[type=time], input[type=number], select, textarea {
   width: 100%; font: inherit; font-size: 16px; padding: 12px 14px;
   border: 1.5px solid transparent; border-radius: 14px;
   background: var(--none); color: var(--text); outline: none; transition: border-color .15s, background .15s;
@@ -285,6 +285,52 @@ textarea { min-height: 150px; resize: vertical; }
 .datelist .chip { font-size: 13px; padding: 5px 11px; }
 
 /* =====================================================================
+   Ort & Wetter
+   ===================================================================== */
+.env { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.env-ico {
+  width: 42px; height: 42px; border-radius: 14px; flex: none; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.env-main { flex: 1; min-width: 0; }
+.env-place { font-weight: 700; }
+.env .pill { flex: none; }
+
+/* =====================================================================
+   Arbeitszeit
+   ===================================================================== */
+.work-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.work-total:empty { display: none; }
+.work-total .big { font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
+.work-run { color: var(--accent); font-weight: 700; font-size: 14px; margin-bottom: 12px; }
+.wrow {
+  display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 8px; align-items: end;
+  padding: 10px; border-radius: 16px; background: var(--none); margin-bottom: 8px;
+}
+.wrow.miss { box-shadow: inset 0 0 0 2px var(--danger); }
+.wf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wl { font-size: 11px; font-weight: 700; color: var(--muted); }
+.wrow input { padding: 10px 6px; text-align: center; min-width: 0; background: var(--surface-solid); }
+.wdur { align-self: end; padding-bottom: 11px; font-weight: 700; font-size: 14px; min-width: 44px; text-align: right; }
+.wrow.miss .wdur { color: var(--danger); font-size: 12px; }
+.pauserow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 2px 14px; font-weight: 600; }
+.pauserow input { width: 96px; text-align: center; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.bar .lbl.short { width: 28px; }
+
+/* Hinweismeldung (Toast) und vorgemerkte Aktionen auf dem Sperrbildschirm */
+#toast {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 50; text-align: center;
+  bottom: calc(96px + env(safe-area-inset-bottom)); max-width: min(92vw, 420px);
+  background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 16px;
+  font-weight: 600; font-size: 14px; white-space: pre-line; box-shadow: var(--shadow);
+}
+.pending {
+  background: var(--accent-soft); color: var(--accent); border-radius: 14px; padding: 10px 14px;
+  font-size: 14px; font-weight: 600; margin: 0 0 14px;
+}
+
+/* =====================================================================
    Sperrbildschirm
    ===================================================================== */
 #lock { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: var(--bg); overflow: auto; }
@@ -312,6 +358,7 @@ textarea { min-height: 150px; resize: vertical; }
 <div id="app"><main id="view"></main></div>
 <nav class="tabbar" id="tabbar" aria-label="Hauptnavigation"></nav>
 <div id="lock" hidden></div>
+<div id="toast" role="status" hidden></div>
 
 <script>
 'use strict';
@@ -330,7 +377,10 @@ textarea { min-height: 150px; resize: vertical; }
      9. App          – Navigation, Sperren, Start
 
    Datenmodell (pro Tag, Schlüssel "JJJJ-MM-TT"):
-     { mood: 1..5 | null, events: ["Friseur", ...], note: "Text" }
+     { mood: 1..5 | null, events: ["Friseur", ...], note: "Text",
+       env:  { lat, lon, place, weather, at }                     (optional: Standort & Wetter)
+       work: { sessions: [{ s: "JJJJ-MM-TTTHH:MM", e: ... | null }], pause: Minuten } (optional: Arbeitszeit) }
+   Weitere Klassen: EnvService (Standort/Wetter), WorkTime / WorkQueue / WorkService (Arbeitszeit, NFC-Aufrufe)
    ===================================================================== */
 
 /* ---------- 1. Konstanten, Icons & Hilfsfunktionen ---------- */
@@ -357,6 +407,38 @@ const LOCK_OPTIONS = [
   { secs: -1,  label: 'Nur beim Neustart' },
 ];
 
+/** Wettercodes (WMO) von open-meteo.com in deutsche Texte */
+const WEATHER_TEXT = {
+  0: 'Klar', 1: 'Überwiegend klar', 2: 'Teils bewölkt', 3: 'Bedeckt', 45: 'Nebel', 48: 'Reifnebel',
+  51: 'Leichter Nieselregen', 53: 'Nieselregen', 55: 'Starker Nieselregen',
+  56: 'Gefrierender Nieselregen', 57: 'Gefrierender Nieselregen',
+  61: 'Leichter Regen', 63: 'Regen', 65: 'Starker Regen', 66: 'Gefrierender Regen', 67: 'Gefrierender Regen',
+  71: 'Leichter Schneefall', 73: 'Schneefall', 75: 'Starker Schneefall', 77: 'Schneegriesel',
+  80: 'Leichte Regenschauer', 81: 'Regenschauer', 82: 'Heftige Regenschauer',
+  85: 'Schneeschauer', 86: 'Starke Schneeschauer',
+  95: 'Gewitter', 96: 'Gewitter mit Hagel', 99: 'Gewitter mit starkem Hagel',
+};
+/** Wetter eines Tages wird beim Öffnen der App höchstens alle 3 Stunden aktualisiert */
+const ENV_REFRESH_MS = 3 * 60 * 60 * 1000;
+/** Hinweistexte zum Stand der Standort-/Wetter-Speicherung */
+const ENV_STATUS_TEXT = {
+  busy: 'Standort und Wetter werden geladen …',
+  denied: 'Standortzugriff nicht erlaubt. Du kannst ihn in den iPhone-Einstellungen unter Datenschutz → Ortungsdienste freigeben.',
+  unavailable: 'Der Standort konnte nicht bestimmt werden.',
+  offline: 'Wetter oder Ortsname konnten nicht geladen werden (kein Internet?). Beim nächsten Öffnen wird es erneut versucht.',
+};
+
+/** Arbeitszeit: erlaubte Aktionen aus dem Kurzbefehl/NFC-Link (?arbeit=...) */
+const WORK_ACTIONS = ['start', 'ende', 'toggle'];
+const WORK_LABELS = { start: 'Beginn', ende: 'Ende', toggle: 'Stempelung' };
+/** Speicherplätze für vorgemerkte Aktionen und die letzte Auslösung (unverschlüsselt, nur Aktion + Uhrzeit) */
+const WORK_QUEUE_KEY = 'tagebuch.workQueue';
+const WORK_LAST_KEY = 'tagebuch.workLast';
+/** Gleiche Aktion innerhalb dieser Zeit gilt als doppelte Auslösung (NFC liest manchmal zweimal) */
+const WORK_DEBOUNCE_MS = 30 * 1000;
+/** Ein Beginn ohne Ende gilt nach so vielen Stunden als vergessen (Nachtschichten bleiben möglich) */
+const WORK_MAX_OPEN_HOURS = 16;
+
 /** Icon-Pfade (24x24, Linienstil) */
 const ICON_PATHS = {
   day:   '<rect x="3" y="4" width="18" height="17" rx="4"/><path d="M8 2v4M16 2v4M3 10h18"/>',
@@ -373,6 +455,7 @@ const ICON_PATHS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   plus:  '<path d="M12 5v14M5 12h14"/>',
   lock:  '<rect x="4" y="10" width="16" height="11" rx="3.5"/><path d="M8 10V7.5a4 4 0 018 0V10"/>',
+  pin:   '<path d="M12 21s7-6.2 7-11.5a7 7 0 00-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
 };
 
 /** Icon als Element (statische, vertrauenswürdige SVG-Strings) */
@@ -387,6 +470,8 @@ function icon(name) {
 const moodColor = m => (m ? `var(--m${m})` : 'var(--none)');
 /** Zahl mit einer Nachkommastelle im deutschen Format (z. B. 1,0) */
 const fmt1 = n => n.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** Ganze Zahl im deutschen Format */
+const fmt0 = n => n.toLocaleString('de-DE', { maximumFractionDigits: 0 });
 /** Normalisierter Vergleichsschlüssel für Ereignisnamen (Groß-/Kleinschreibung egal) */
 const norm = s => s.trim().toLowerCase();
 /** Text kürzen */
@@ -459,6 +544,8 @@ class DateUtil {
   }
   static diffDays(a, b) { return Math.round((DateUtil.fromKey(b) - DateUtil.fromKey(a)) / 86400000); }
   static daysInMonth(year, month) { return new Date(year, month, 0).getDate(); } // month: 1..12
+  /** Montag der Woche, in der der Tag liegt */
+  static weekStart(key) { return DateUtil.addDays(key, -((DateUtil.fromKey(key).getDay() + 6) % 7)); }
   static weekday(key) { return WEEKDAYS[DateUtil.fromKey(key).getDay()]; }
   static weekdayShort(key) { return WEEKDAYS_SHORT[DateUtil.fromKey(key).getDay()]; }
   static day(key) { return String(Number(key.slice(8, 10))); }
@@ -608,16 +695,45 @@ class DiaryStore {
     return this._chain;
   }
 
-  /** Eintrag eines Tages (leere Vorlage, falls keiner existiert) */
+  /** Eintrag eines Tages (leere Vorlage, falls keiner existiert); kann zusätzlich "env" (Ort/Wetter) enthalten */
   get(key) { return this.entries[key] || { mood: null, events: [], note: '' }; }
-  has(key) { return Object.prototype.hasOwnProperty.call(this.entries, key); }
-  /** Alle Tage mit Eintrag, aufsteigend sortiert */
-  keys() { return Object.keys(this.entries).sort(); }
+  /** Hat der Tag Arbeitszeit-Blöcke? */
+  static hasWork(e) { return !!(e && e.work && Array.isArray(e.work.sessions) && e.work.sessions.length > 0); }
+  /** Hat der Tag einen echten Eintrag (Stimmung, Ereignis, Notiz oder Arbeitszeit)? Reine Ort-/Wetterdaten zählen nicht. */
+  static hasContent(e) {
+    return !!e && (e.mood != null || e.events.length > 0 || e.note.trim() !== '' || DiaryStore.hasWork(e));
+  }
+  /** Arbeitszeiten eines Tages ({ sessions, pause }) oder null */
+  getWork(key) { const e = this.entries[key]; return DiaryStore.hasWork(e) ? e.work : null; }
+  has(key) { return DiaryStore.hasContent(this.entries[key]); }
+  /** Alle Tage mit echtem Eintrag, aufsteigend sortiert */
+  keys() { return Object.keys(this.entries).filter(k => DiaryStore.hasContent(this.entries[k])).sort(); }
+  /** Alle Tage mit Eintrag ODER Ort-/Wetterdaten, aufsteigend sortiert */
+  allKeys() { return Object.keys(this.entries).sort(); }
 
-  /** Eintrag ändern; leere Einträge werden entfernt */
+  /** Ort-/Wetterdaten eines Tages (oder null) */
+  getEnv(key) { return (this.entries[key] && this.entries[key].env) || null; }
+  setEnv(key, env) { this.update(key, { env }); }
+  /** Alle Ort-/Wetterdaten entfernen; gibt die Anzahl betroffener Tage zurück */
+  clearEnv() {
+    let n = 0;
+    for (const k of this.allKeys()) {
+      const e = this.entries[k];
+      if (!e.env) continue;
+      n++;
+      delete e.env;
+      if (!DiaryStore.hasContent(e)) delete this.entries[k];
+    }
+    this._catalog = null;
+    this._persist();
+    return n;
+  }
+
+  /** Eintrag ändern; leere Einträge (ohne Inhalt und ohne Ort/Wetter) werden entfernt */
   update(key, patch) {
     const e = { ...this.get(key), ...patch };
-    if (e.mood == null && e.events.length === 0 && !e.note.trim()) delete this.entries[key];
+    if (e.work && !DiaryStore.hasWork(e)) delete e.work; // leere Arbeitszeit-Liste entfernen
+    if (!DiaryStore.hasContent(e) && !e.env) delete this.entries[key];
     else this.entries[key] = e;
     this._catalog = null;
     this._persist();
@@ -718,6 +834,36 @@ class DiaryStore {
       .slice(0, limit);
   }
 
+  /** Ort-/Wetterdaten aus einem Backup prüfen und bereinigen (oder null) */
+  static cleanEnv(env) {
+    if (!env || typeof env !== 'object') return null;
+    const num = v => (typeof v === 'number' && isFinite(v) ? v : null);
+    const lat = num(env.lat), lon = num(env.lon);
+    if (lat == null || lon == null) return null;
+    const w = env.weather && typeof env.weather === 'object' ? env.weather : null;
+    return {
+      lat, lon,
+      place: typeof env.place === 'string' ? env.place.slice(0, 120) : null,
+      weather: w ? { code: num(w.code), tmax: num(w.tmax), tmin: num(w.tmin), precip: num(w.precip), temp: num(w.temp), wind: num(w.wind) } : null,
+      at: num(env.at) || 0,
+    };
+  }
+
+  /** Arbeitszeiten aus einem Backup prüfen und bereinigen (oder null) */
+  static cleanWork(work) {
+    if (!work || !Array.isArray(work.sessions)) return null;
+    const sessions = [];
+    for (const s of work.sessions) {
+      if (!s || !WorkTime.valid(s.s)) continue;
+      // Das Format ist so gewählt, dass der Textvergleich der zeitlichen Reihenfolge entspricht
+      sessions.push({ s: s.s, e: WorkTime.valid(s.e) && s.e >= s.s ? s.e : null });
+    }
+    if (!sessions.length) return null;
+    sessions.sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : 0));
+    const pause = Number.isInteger(work.pause) && work.pause > 0 ? Math.min(work.pause, 720) : 0;
+    return { sessions, pause };
+  }
+
   /** Backup einspielen (bestehende Tage werden überschrieben); gibt Anzahl importierter Tage zurück */
   importData(data) {
     const src = data && data.entries ? data.entries : data;
@@ -727,8 +873,13 @@ class DiaryStore {
       const mood = Number.isInteger(v.mood) && v.mood >= 1 && v.mood <= 5 ? v.mood : null;
       const events = Array.isArray(v.events) ? v.events.filter(t => typeof t === 'string' && t.trim()) : [];
       const note = typeof v.note === 'string' ? v.note : '';
-      if (mood == null && !events.length && !note.trim()) continue;
-      this.entries[key] = { mood, events, note };
+      const env = DiaryStore.cleanEnv(v.env);
+      const work = DiaryStore.cleanWork(v.work);
+      if (mood == null && !events.length && !note.trim() && !env && !work) continue;
+      const entry = { mood, events, note };
+      if (env) entry.env = env;
+      if (work) entry.work = work;
+      this.entries[key] = entry;
       count++;
     }
     this._catalog = null;
@@ -801,6 +952,396 @@ class Statistics {
     }
     return { counts, total, avg: total ? sum / total : null };
   }
+
+  /** Auswertung der Arbeitszeiten im Zeitraum (nur abgeschlossene Zeitblöcke zählen) */
+  workStats(year) {
+    const { start, end } = this.period(year);
+    const now = WorkTime.stamp();
+    const r = {
+      days: 0, totalMin: 0, longest: null, shortest: null, startSum: 0, endSum: 0, weeks: new Set(),
+      byMonth: Array(12).fill(0), byYear: {},
+      byWeekday: Array.from({ length: 7 }, () => ({ min: 0, days: 0 })), // Montag = 0
+      incomplete: [],
+    };
+    for (const key of this.store.keys()) {
+      if (key < start || key > end) continue;
+      const work = this.store.getWork(key);
+      if (!work) continue;
+      // Beginn ohne Ende, der zu lange her ist, gilt als unvollständig (und wird nicht mitgezählt)
+      if (work.sessions.some(s => !s.e && !WorkService.isRunning(s, now))) r.incomplete.push(key);
+      const closed = work.sessions.filter(s => s.e);
+      if (!closed.length) continue;
+      const net = WorkService.net(work);
+      r.days++;
+      r.totalMin += net;
+      r.startSum += WorkTime.minuteOfDay(closed[0].s);
+      r.endSum += WorkTime.minutes(`${key}T00:00`, closed[closed.length - 1].e); // kann über 24 h liegen (Nachtschicht)
+      if (!r.longest || net > r.longest.min) r.longest = { key, min: net };
+      if (!r.shortest || net < r.shortest.min) r.shortest = { key, min: net };
+      r.byMonth[Number(key.slice(5, 7)) - 1] += net;
+      const y = key.slice(0, 4);
+      r.byYear[y] = (r.byYear[y] || 0) + net;
+      const wd = (DateUtil.fromKey(key).getDay() + 6) % 7;
+      r.byWeekday[wd].min += net;
+      r.byWeekday[wd].days++;
+      r.weeks.add(DateUtil.weekStart(key));
+    }
+    r.weekCount = r.weeks.size;
+    r.avgDay = r.days ? r.totalMin / r.days : 0;
+    r.avgWeek = r.weekCount ? r.totalMin / r.weekCount : 0;
+    r.avgStart = r.days ? r.startSum / r.days : null;
+    r.avgEnd = r.days ? r.endSum / r.days : null;
+    return r;
+  }
+
+  /** Kurzüberblick: diese Woche, letzte Woche, dieser Monat (unabhängig vom gewählten Zeitraum) */
+  workRecent() {
+    const today = DateUtil.today();
+    const thisWeek = DateUtil.weekStart(today);
+    const lastWeek = DateUtil.addDays(thisWeek, -7);
+    const out = { thisWeek: { min: 0, days: 0 }, lastWeek: { min: 0, days: 0 }, thisMonth: { min: 0, days: 0 } };
+    const add = (bucket, net) => { bucket.min += net; bucket.days++; };
+    for (const key of this.store.keys()) {
+      const work = this.store.getWork(key);
+      if (!work || !work.sessions.some(s => s.e)) continue;
+      const net = WorkService.net(work);
+      const ws = DateUtil.weekStart(key);
+      if (ws === thisWeek) add(out.thisWeek, net);
+      else if (ws === lastWeek) add(out.lastWeek, net);
+      if (key.slice(0, 7) === today.slice(0, 7)) add(out.thisMonth, net);
+    }
+    return out;
+  }
+}
+
+/* ---------- 5b. EnvService (Standort & Wetter) ---------- */
+
+/**
+ * Speichert pro Tag Standort und Wetter im Feld "env" des Tageseintrags:
+ *   env = { lat, lon, place, weather: { code, tmin, tmax, precip, temp, wind } | null, at: Zeitstempel }
+ * Quellen: Standort des Geräts (Browser), Wetter von open-meteo.com, Ortsname von OpenStreetMap (Nominatim).
+ * Koordinaten werden auf 2 Nachkommastellen (ca. 1 km) gerundet, bevor sie gespeichert oder gesendet werden.
+ * Läuft nur, solange die App geöffnet ist (iOS erlaubt keine Hintergrundausführung).
+ */
+class EnvService {
+  constructor(store) { this.store = store; }
+
+  static weatherText(code) { return (code != null && WEATHER_TEXT[code]) || ''; }
+  static coord(n) { return `${n.toFixed(2).replace('.', ',')}°`; }
+
+  /** Anzeige: Titel (Ort) und Detailzeile (Wetter) */
+  static describe(env) {
+    const title = env.place || `${EnvService.coord(env.lat)}, ${EnvService.coord(env.lon)}`;
+    const w = env.weather;
+    const parts = [];
+    if (w) {
+      if (EnvService.weatherText(w.code)) parts.push(EnvService.weatherText(w.code));
+      if (w.tmin != null && w.tmax != null) parts.push(`${fmt0(w.tmin)}° bis ${fmt0(w.tmax)}°`);
+      if (w.precip) parts.push(`${fmt1(w.precip)} mm Niederschlag`);
+      if (w.wind != null) parts.push(`Wind ${fmt0(w.wind)} km/h`);
+    }
+    return { title, detail: parts.join(' · ') };
+  }
+
+  /** Kurzform für den Rückblick, z. B. "Berlin · Regen · 5° bis 9°" */
+  static summary(env) {
+    const w = env.weather;
+    return [
+      env.place,
+      w ? EnvService.weatherText(w.code) : '',
+      w && w.tmin != null && w.tmax != null ? `${fmt0(w.tmin)}° bis ${fmt0(w.tmax)}°` : '',
+    ].filter(Boolean).join(' · ');
+  }
+
+  /** Müssen für heute Daten (neu) geholt werden? */
+  needsUpdate() {
+    const env = this.store.getEnv(DateUtil.today());
+    return !env || !env.weather || !env.place || Date.now() - (env.at || 0) > ENV_REFRESH_MS;
+  }
+
+  /** Standort des Geräts (Promise; Fehler mit code 1 = nicht erlaubt) */
+  getPosition() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) { reject({ code: 0 }); return; }
+      navigator.geolocation.getCurrentPosition(
+        p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
+        err => reject(err),
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+    });
+  }
+
+  /** JSON laden (mit Zeitlimit von 10 Sekunden) */
+  async fetchJson(url) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+
+  /** Wetter für heute (Tageswerte + aktuelle Temperatur) */
+  async fetchWeather(lat, lon) {
+    const d = await this.fetchJson(
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+      '&current=temperature_2m,wind_speed_10m' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' +
+      '&timezone=auto&forecast_days=1');
+    return {
+      code: d.daily.weather_code[0],
+      tmax: d.daily.temperature_2m_max[0],
+      tmin: d.daily.temperature_2m_min[0],
+      precip: d.daily.precipitation_sum[0],
+      temp: d.current.temperature_2m,
+      wind: d.current.wind_speed_10m,
+    };
+  }
+
+  /** Ortsname zu Koordinaten (Stadt/Gemeinde) */
+  async fetchPlace(lat, lon) {
+    const d = await this.fetchJson(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=de&lat=${lat}&lon=${lon}`);
+    const a = d.address || {};
+    return a.city || a.town || a.village || a.municipality || a.county || a.state || null;
+  }
+
+  /**
+   * Standort und Wetter für heute speichern.
+   * Automatisch: Standort einmal pro Tag bestimmen, danach nur das Wetter mit den gespeicherten Koordinaten aktualisieren.
+   * Manuell (manual=true): Standort neu bestimmen.
+   * Rückgabe: 'ok' | 'denied' | 'unavailable' | 'offline' | 'locked'
+   */
+  async recordToday(manual = false) {
+    const store = this.store;
+    const vault = store.vault;
+    const key = DateUtil.today();
+    const env = store.getEnv(key);
+    if (!manual && !this.needsUpdate()) return 'ok';
+
+    let lat, lon;
+    if (env && !manual) { lat = env.lat; lon = env.lon; }
+    else {
+      try {
+        const p = await this.getPosition();
+        lat = Math.round(p.lat * 100) / 100;
+        lon = Math.round(p.lon * 100) / 100;
+      } catch (e) { return e && e.code === 1 ? 'denied' : 'unavailable'; }
+    }
+
+    const moved = !env || env.lat !== lat || env.lon !== lon;
+    const needPlace = moved || !env.place;
+    const [w, p] = await Promise.allSettled([
+      this.fetchWeather(lat, lon),
+      needPlace ? this.fetchPlace(lat, lon) : Promise.resolve(env.place),
+    ]);
+
+    if (!vault || store.vault !== vault) return 'locked'; // zwischenzeitlich gesperrt
+    store.setEnv(key, {
+      lat, lon,
+      place: p.status === 'fulfilled' ? p.value : (moved ? null : env.place),
+      weather: w.status === 'fulfilled' ? w.value : (moved ? null : env.weather),
+      at: Date.now(),
+    });
+    return w.status === 'rejected' || (needPlace && p.status === 'rejected') ? 'offline' : 'ok';
+  }
+}
+
+/* ---------- 5c. Arbeitszeit (WorkTime, WorkQueue, WorkService) ---------- */
+
+/**
+ * Arbeitszeit pro Tag (Feld "work" im Tageseintrag):
+ *   work = { sessions: [ { s: "JJJJ-MM-TTTHH:MM", e: "JJJJ-MM-TTTHH:MM" | null } ], pause: Minuten }
+ * Ein Zeitblock gehört zu dem Tag, an dem er beginnt (Nachtschichten enden am Folgetag).
+ * e = null bedeutet: Beginn erfasst, Ende noch offen.
+ */
+
+/** Hilfsfunktionen für Zeitstempel im Format "JJJJ-MM-TTTHH:MM" (lokale Zeit) */
+class WorkTime {
+  static stamp(d = new Date()) {
+    return `${DateUtil.toKey(d)}T${DateUtil.pad(d.getHours())}:${DateUtil.pad(d.getMinutes())}`;
+  }
+  static valid(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return false;
+    const day = s.slice(0, 10);
+    // Round-Trip prüft, dass das Datum existiert (z. B. kein 31. Februar)
+    return Number(s.slice(11, 13)) < 24 && Number(s.slice(14, 16)) < 60 && DateUtil.toKey(DateUtil.fromKey(day)) === day;
+  }
+  static parse(s) {
+    return new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)),
+      Number(s.slice(11, 13)), Number(s.slice(14, 16)));
+  }
+  static dayOf(s) { return s.slice(0, 10); }
+  static timeOf(s) { return s.slice(11, 16); }
+  /** Minuten zwischen zwei Zeitstempeln */
+  static minutes(a, b) { return Math.round((WorkTime.parse(b) - WorkTime.parse(a)) / 60000); }
+  /** Minuten seit Mitternacht des Stempel-Tages */
+  static minuteOfDay(s) { return Number(s.slice(11, 13)) * 60 + Number(s.slice(14, 16)); }
+  /** Minuten -> "h:mm" */
+  static fmtDur(min) {
+    const m = Math.max(0, Math.round(min));
+    return `${Math.floor(m / 60)}:${DateUtil.pad(m % 60)}`;
+  }
+  /** Minuten seit Mitternacht -> "HH:MM" (Werte über 24 h erscheinen als Uhrzeit des Folgetags) */
+  static clock(min) {
+    const m = Math.round(min) % 1440;
+    return `${DateUtil.pad(Math.floor(m / 60))}:${DateUtil.pad(m % 60)}`;
+  }
+  /** Ende-Stempel aus Tag und Uhrzeiten; liegt das Ende vor dem Beginn, endet der Block am Folgetag */
+  static endStamp(key, startTime, endTime) {
+    return endTime < startTime ? `${DateUtil.addDays(key, 1)}T${endTime}` : `${key}T${endTime}`;
+  }
+}
+
+/**
+ * Vorgemerkte Aktionen aus Kurzbefehl/NFC-Link (?arbeit=start|ende|toggle).
+ * Sie werden beim Aufruf sofort mit der aktuellen Uhrzeit abgelegt – ohne Passwort – und beim
+ * nächsten Entsperren ins Tagebuch übernommen. Bis dahin liegen nur Aktion und Uhrzeit unverschlüsselt im Browser.
+ */
+class WorkQueue {
+  static read() {
+    try {
+      const list = JSON.parse(localStorage.getItem(WORK_QUEUE_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(i => i && WORK_ACTIONS.includes(i.a) && WorkTime.valid(i.t)) : [];
+    } catch (e) { return []; }
+  }
+  /** Aktion mit aktueller Uhrzeit vormerken; false bei doppelter Auslösung oder Speicherfehler */
+  static add(action) {
+    try {
+      const last = JSON.parse(localStorage.getItem(WORK_LAST_KEY) || 'null');
+      const nowMs = Date.now();
+      if (last && last.a === action && nowMs - last.ms < WORK_DEBOUNCE_MS) return false;
+      const list = WorkQueue.read();
+      list.push({ a: action, t: WorkTime.stamp() });
+      localStorage.setItem(WORK_QUEUE_KEY, JSON.stringify(list.slice(-20)));
+      localStorage.setItem(WORK_LAST_KEY, JSON.stringify({ a: action, ms: nowMs }));
+      return true;
+    } catch (e) { return false; }
+  }
+  static clear() { try { localStorage.removeItem(WORK_QUEUE_KEY); } catch (e) { /* egal */ } }
+  /** Texte für die Anzeige, z. B. ["Beginn 08:02"] */
+  static describe() { return WorkQueue.read().map(i => `${WORK_LABELS[i.a]} ${WorkTime.timeOf(i.t)}`); }
+}
+
+/** Arbeitszeit erfassen, ändern und berechnen */
+class WorkService {
+  constructor(store) { this.store = store; }
+
+  /* ----- Berechnungen ----- */
+
+  /** Netto-Arbeitszeit eines Tages in Minuten: abgeschlossene Blöcke minus Pause */
+  static net(work) {
+    if (!work) return 0;
+    let gross = 0;
+    for (const s of work.sessions) if (s.e) gross += Math.max(0, WorkTime.minutes(s.s, s.e));
+    return Math.max(0, gross - (work.pause || 0));
+  }
+  /** Läuft der Block noch (kein Ende, Beginn weniger als WORK_MAX_OPEN_HOURS her)? */
+  static isRunning(session, nowStamp) {
+    return !session.e && WorkTime.minutes(session.s, nowStamp) < WORK_MAX_OPEN_HOURS * 60;
+  }
+  /** Kurztext, z. B. "08:00–12:00, 13:00–17:00 · 7:00 h" */
+  static summary(work) {
+    const spans = work.sessions.map(s => `${WorkTime.timeOf(s.s)}–${s.e ? WorkTime.timeOf(s.e) : '…'}`).join(', ');
+    return work.sessions.some(s => s.e) ? `${spans} · ${WorkTime.fmtDur(WorkService.net(work))} h` : spans;
+  }
+
+  /** Jüngster Zeitblock ohne Ende über alle Tage (oder null) */
+  findOpen() {
+    const keys = this.store.allKeys();
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const w = this.store.getWork(keys[i]);
+      if (!w) continue;
+      for (let j = w.sessions.length - 1; j >= 0; j--) {
+        if (!w.sessions[j].e) return { key: keys[i], index: j, s: w.sessions[j] };
+      }
+    }
+    return null;
+  }
+
+  /** Arbeitszeit eines Tages ändern: Kopie bearbeiten und speichern (optional nach Beginn sortieren) */
+  _write(key, mutate, sort = true) {
+    const cur = this.store.getWork(key);
+    const work = { sessions: cur ? cur.sessions.map(s => ({ ...s })) : [], pause: cur ? cur.pause || 0 : 0 };
+    mutate(work);
+    if (sort) work.sessions.sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : 0));
+    this.store.update(key, { work });
+  }
+
+  /* ----- Aktionen per Knopfdruck, Kurzbefehl oder NFC-Tag (liefern { ok, message }) ----- */
+
+  /** Beginn erfassen */
+  start(stamp) {
+    const open = this.findOpen();
+    if (open && WorkService.isRunning(open.s, stamp)) {
+      return { ok: false, message: `Beginn nicht gespeichert: Es läuft bereits ein Zeitblock seit ${WorkTime.timeOf(open.s.s)}.` };
+    }
+    this._write(WorkTime.dayOf(stamp), w => w.sessions.push({ s: stamp, e: null }));
+    return { ok: true, message: `Arbeitsbeginn ${WorkTime.timeOf(stamp)} gespeichert` };
+  }
+
+  /** Ende erfassen (schließt den laufenden Block, auch über Mitternacht) */
+  end(stamp) {
+    const open = this.findOpen();
+    if (!open) return { ok: false, message: 'Arbeitsende nicht gespeichert: Es läuft kein Zeitblock.' };
+    if (!WorkService.isRunning(open.s, stamp)) {
+      return { ok: false, message: `Arbeitsende nicht gespeichert: Der Beginn (${DateUtil.short(open.key)} ${WorkTime.timeOf(open.s.s)}) ist zu lange her. Bitte das Ende dort manuell eintragen.` };
+    }
+    if (stamp < open.s.s) return { ok: false, message: 'Arbeitsende nicht gespeichert: Es liegt vor dem Beginn.' };
+    this._write(open.key, w => { w.sessions[open.index].e = stamp; });
+    return { ok: true, message: `Arbeitsende ${WorkTime.timeOf(stamp)} gespeichert · ${WorkTime.fmtDur(WorkTime.minutes(open.s.s, stamp))} h` };
+  }
+
+  /** Umschalten: läuft ein Block, wird er beendet, sonst beginnt ein neuer */
+  toggle(stamp) {
+    const open = this.findOpen();
+    return open && WorkService.isRunning(open.s, stamp) ? this.end(stamp) : this.start(stamp);
+  }
+
+  apply(action, stamp) {
+    if (action === 'start') return this.start(stamp);
+    if (action === 'ende') return this.end(stamp);
+    return this.toggle(stamp);
+  }
+
+  /** Vorgemerkte Aktionen in zeitlicher Reihenfolge übernehmen und die Warteschlange leeren */
+  applyQueue() {
+    const items = WorkQueue.read().sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
+    WorkQueue.clear();
+    return items.map(it => this.apply(it.a, it.t));
+  }
+
+  /* ----- Manuelle Bearbeitung (Uhrzeiten als "HH:MM"; Ende vor Beginn = Folgetag) ----- */
+
+  addSession(key, startTime, endTime) {
+    this._write(key, w => w.sessions.push({
+      s: `${key}T${startTime}`, e: endTime ? WorkTime.endStamp(key, startTime, endTime) : null,
+    }));
+  }
+  /** Beginn/Ende eines Blocks ändern (Ende leer = offen). Die Reihenfolge bleibt bewusst unverändert. */
+  setTimes(key, index, startTime, endTime) {
+    this._write(key, w => {
+      const s = w.sessions[index];
+      if (!s) return;
+      s.s = `${key}T${startTime}`;
+      s.e = endTime ? WorkTime.endStamp(key, startTime, endTime) : null;
+    }, false);
+  }
+  removeSession(key, index) { this._write(key, w => { w.sessions.splice(index, 1); }, false); }
+  setPause(key, minutes) {
+    const m = Math.max(0, Math.min(720, Math.round(Number(minutes) || 0)));
+    this._write(key, w => { w.pause = m; }, false);
+  }
+  /** Vorschlag für neue Zeitblöcke: Zeiten des zuletzt erfassten Blocks (kürzere als 30 Min. zählen nicht), sonst 08:00–16:00 */
+  defaultTimes() {
+    const keys = this.store.allKeys();
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const w = this.store.getWork(keys[i]);
+      const first = w && w.sessions.find(s => s.e && WorkTime.minutes(s.s, s.e) >= 30);
+      if (first) return { start: WorkTime.timeOf(first.s), end: WorkTime.timeOf(first.e) };
+    }
+    return { start: '08:00', end: '16:00' };
+  }
 }
 
 /* ---------- 6. Exporter ---------- */
@@ -816,13 +1357,24 @@ class Exporter {
     return '\uFEFF' + rows.map(r => r.map(Exporter.esc).join(';')).join('\r\n');
   }
 
-  /** Eine Zeile pro Tag */
+  /** Zahl für deutsches Excel (Dezimalkomma); leer, wenn kein Wert vorhanden */
+  static num(n) { return typeof n === 'number' && isFinite(n) ? String(n).replace('.', ',') : ''; }
+
+  /** Eine Zeile pro Tag (inkl. Tage, an denen nur Ort/Wetter gespeichert wurde) */
   static daysCsv(store) {
-    const rows = [['Datum', 'Wochentag', 'Stimmung (1-5)', 'Stimmung', 'Ereignisse', 'Notiz']];
-    for (const key of store.keys()) {
+    const rows = [['Datum', 'Wochentag', 'Stimmung (1-5)', 'Stimmung', 'Ereignisse', 'Notiz',
+      'Ort', 'Wetter', 'Temp. min (°C)', 'Temp. max (°C)', 'Niederschlag (mm)', 'Wind (km/h)', 'Breitengrad', 'Längengrad']];
+    for (const key of store.allKeys()) {
       const e = store.get(key);
+      const env = e.env || null;
+      const w = env && env.weather ? env.weather : null;
       const mood = MOODS.find(m => m.value === e.mood);
-      rows.push([DateUtil.short(key), DateUtil.weekday(key), e.mood ?? '', mood ? mood.label : '', e.events.join(' | '), e.note]);
+      rows.push([
+        DateUtil.short(key), DateUtil.weekday(key), e.mood ?? '', mood ? mood.label : '', e.events.join(' | '), e.note,
+        env ? (env.place || '') : '', w ? EnvService.weatherText(w.code) : '',
+        Exporter.num(w && w.tmin), Exporter.num(w && w.tmax), Exporter.num(w && w.precip), Exporter.num(w && w.wind),
+        Exporter.num(env && env.lat), Exporter.num(env && env.lon),
+      ]);
     }
     return Exporter.toCsv(rows);
   }
@@ -833,6 +1385,27 @@ class Exporter {
     for (const key of store.keys()) {
       const e = store.get(key);
       for (const title of e.events) rows.push([DateUtil.short(key), DateUtil.weekday(key), title, e.mood ?? '']);
+    }
+    return Exporter.toCsv(rows);
+  }
+
+  /** Arbeitszeiten: eine Zeile pro Tag (Dauer als Dezimalzahl und als h:mm) */
+  static workCsv(store) {
+    const rows = [['Datum', 'Wochentag', 'Beginn', 'Ende', 'Zeitblöcke', 'Pause (min)', 'Arbeitszeit (Std)', 'Arbeitszeit (h:mm)', 'Hinweis']];
+    for (const key of store.keys()) {
+      const w = store.getWork(key);
+      if (!w) continue;
+      const closed = w.sessions.filter(s => s.e);
+      const last = closed.length ? closed[closed.length - 1].e : null;
+      const net = WorkService.net(w);
+      rows.push([
+        DateUtil.short(key), DateUtil.weekday(key), WorkTime.timeOf(w.sessions[0].s),
+        last ? WorkTime.timeOf(last) + (WorkTime.dayOf(last) !== key ? ' (+1 Tag)' : '') : '',
+        w.sessions.length, w.pause || 0,
+        closed.length ? (net / 60).toFixed(2).replace('.', ',') : '', // Dezimalstunden mit Komma für Excel
+        closed.length ? WorkTime.fmtDur(net) : '',
+        w.sessions.some(s => !s.e) ? 'Ende fehlt' : '',
+      ]);
     }
     return Exporter.toCsv(rows);
   }
@@ -988,9 +1561,160 @@ class DayView {
     });
     const noteCard = h('div', { class: 'card' }, h('h2', {}, 'Notiz'), note);
 
-    this.dayBox.replaceChildren(head, moodCard, eventCard, noteCard, this.buildRecall());
+    this.envBox = h('div');
+    this.workBox = h('div');
+    this.dayBox.replaceChildren(head, this.envBox, moodCard, eventCard, this.workBox, noteCard, this.buildRecall());
     this.refreshMood();
     this.refreshEvents();
+    this.refreshEnv();
+    this.refreshWork();
+  }
+
+  /* ----- Arbeitszeit ----- */
+
+  /** Karte "Arbeitszeit": Zeitblöcke, Pause, Jetzt starten/beenden, Tagessumme (baut die Karte komplett neu auf) */
+  refreshWork() {
+    const key = this.key;
+    const svc = this.app.work;
+    const work = this.store.getWork(key);
+    const now = WorkTime.stamp();
+    const isToday = key === DateUtil.today();
+    const open = svc.findOpen();
+    const running = open && WorkService.isRunning(open.s, now) ? open : null;
+
+    this.workTotalEl = h('div', { class: 'work-total' });
+    const parts = [h('div', { class: 'cardhead' }, h('h2', {}, 'Arbeitszeit')), this.workTotalEl];
+    this.fillWorkTotal();
+
+    if (running) {
+      const where = running.key !== key ? ` (${DateUtil.short(running.key)})` : '';
+      parts.push(h('div', { class: 'work-run' },
+        `● Läuft seit ${WorkTime.timeOf(running.s.s)}${where} · ${WorkTime.fmtDur(WorkTime.minutes(running.s.s, now))} h`));
+    }
+
+    if (work) {
+      work.sessions.forEach((s, i) => parts.push(this.buildWorkRow(key, s, i, now)));
+      const pauseIn = h('input', {
+        type: 'number', inputmode: 'numeric', min: '0', max: '720', step: '5',
+        value: String(work.pause || 0), 'aria-label': 'Pause in Minuten',
+      });
+      pauseIn.addEventListener('change', () => {
+        svc.setPause(key, pauseIn.value);
+        this.fillWorkTotal();
+      });
+      parts.push(h('div', { class: 'pauserow' }, h('span', {}, 'Pause (Minuten)'), pauseIn));
+    } else {
+      parts.push(h('div', { class: 'hint', style: 'margin-bottom:12px' }, 'Noch keine Arbeitszeit an diesem Tag.'));
+    }
+
+    if (isToday) {
+      parts.push(running
+        ? h('button', { class: 'btn block', type: 'button',
+            onclick: () => this.workAction(() => svc.end(WorkTime.stamp())) }, 'Jetzt beenden')
+        : h('button', { class: 'btn block', type: 'button',
+            onclick: () => this.workAction(() => svc.start(WorkTime.stamp())) }, 'Jetzt starten'));
+    }
+    parts.push(h('button', { class: 'btn secondary block', type: 'button', onclick: () => {
+      const d = svc.defaultTimes();
+      svc.addSession(key, d.start, d.end);
+      this.afterWorkChange();
+    } }, 'Zeit eintragen'));
+
+    this.workBox.replaceChildren(h('div', { class: 'card' }, parts));
+  }
+
+  /** Tagessumme (wird ohne Neuaufbau der Karte aktualisiert, damit geöffnete Zeitwähler nicht stören) */
+  fillWorkTotal() {
+    const work = this.store.getWork(this.key);
+    if (!work || !work.sessions.some(s => s.e)) { this.workTotalEl.replaceChildren(); return; }
+    let gross = 0;
+    for (const s of work.sessions) if (s.e) gross += Math.max(0, WorkTime.minutes(s.s, s.e));
+    const pause = work.pause || 0;
+    this.workTotalEl.replaceChildren(
+      h('div', { class: 'big' }, `${WorkTime.fmtDur(WorkService.net(work))} h`),
+      h('div', { class: 's' }, pause ? `${WorkTime.fmtDur(gross)} h brutto − ${pause} Min. Pause` : ''));
+  }
+
+  /** Text rechts in der Zeile eines Blocks (Dauer oder Hinweis) */
+  workDurText(s, running) {
+    if (s.e) return `${WorkTime.fmtDur(WorkTime.minutes(s.s, s.e))} h`;
+    return running ? '' : 'Ende fehlt';
+  }
+
+  /** Eine Zeile mit Beginn, Ende, Dauer und Löschen-Knopf */
+  buildWorkRow(key, s, idx, now) {
+    const svc = this.app.work;
+    const running = !s.e && WorkService.isRunning(s, now);
+    const field = (tag, label, control) => h(tag, { class: 'wf' }, h('span', { class: 'wl' }, label), control);
+
+    const startIn = h('input', { type: 'time', value: WorkTime.timeOf(s.s), 'aria-label': 'Beginn' });
+    let endIn = null;
+    let endCell;
+    if (running) {
+      endCell = field('div', 'Ende', h('button', { class: 'pill', type: 'button',
+        onclick: () => this.workAction(() => svc.end(WorkTime.stamp())) }, 'Beenden'));
+    } else {
+      endIn = h('input', { type: 'time', value: s.e ? WorkTime.timeOf(s.e) : '', 'aria-label': 'Ende' });
+      endCell = field('label', s.e && WorkTime.dayOf(s.e) !== key ? 'Ende (+1 Tag)' : 'Ende', endIn);
+    }
+    const dur = h('div', { class: 'wdur' }, this.workDurText(s, running));
+    const row = h('div', { class: 'wrow' + (!s.e && !running ? ' miss' : '') },
+      field('label', 'Beginn', startIn), endCell, dur,
+      h('button', { class: 'ibtn del', type: 'button', 'aria-label': 'Zeitblock entfernen',
+        onclick: () => { svc.removeSession(key, idx); this.afterWorkChange(); } }, icon('x')));
+
+    // Änderungen sofort speichern, aber nur Dauer und Tagessumme anpassen (kein Neuaufbau, sonst schließt sich der Zeitwähler)
+    const commit = () => {
+      if (!startIn.value) { startIn.value = WorkTime.timeOf(s.s); return; }
+      svc.setTimes(key, idx, startIn.value, endIn ? endIn.value : '');
+      const cur = this.store.getWork(key);
+      if (cur && cur.sessions[idx]) {
+        s = cur.sessions[idx];
+        dur.textContent = this.workDurText(s, running);
+        row.classList.toggle('miss', !s.e && !running);
+      }
+      this.fillWorkTotal();
+      this.renderCalendar();
+    };
+    startIn.addEventListener('change', commit);
+    if (endIn) endIn.addEventListener('change', commit);
+    return row;
+  }
+
+  /** Aktion (Jetzt starten/beenden) ausführen, Ergebnis melden und Anzeige aktualisieren */
+  workAction(fn) {
+    const r = fn();
+    this.app.toast(r.message);
+    this.afterWorkChange();
+  }
+
+  afterWorkChange() {
+    this.refreshWork();
+    this.renderCalendar();
+  }
+
+  /** Karte "Ort & Wetter": nur wenn Daten vorhanden sind oder für heute noch gespeichert werden können */
+  refreshEnv() {
+    const key = this.key;
+    const env = this.store.getEnv(key);
+    const isToday = key === DateUtil.today();
+    if (!env && !isToday) { this.envBox.replaceChildren(); return; }
+
+    const status = this.app.envStatus;
+    let main;
+    if (env) {
+      const d = EnvService.describe(env);
+      const detail = d.detail || (isToday ? (ENV_STATUS_TEXT[status] || 'Das Wetter wird beim nächsten Öffnen nachgeladen.') : '');
+      main = [h('div', { class: 'env-place' }, d.title), detail ? h('div', { class: 's' }, detail) : null];
+    } else {
+      const msg = !this.app.autoEnv ? 'Automatisches Speichern ist ausgeschaltet.' : (ENV_STATUS_TEXT[status] || 'Noch nicht gespeichert.');
+      main = [h('div', { class: 'env-place' }, 'Ort & Wetter'), h('div', { class: 's' }, msg)];
+    }
+    const btn = isToday && status !== 'busy'
+      ? h('button', { class: 'pill', type: 'button', onclick: () => this.app.recordEnv(true) }, env ? 'Aktualisieren' : 'Jetzt speichern')
+      : null;
+    this.envBox.replaceChildren(h('div', { class: 'card env' },
+      h('div', { class: 'env-ico' }, icon('pin')), h('div', { class: 'env-main' }, main), btn));
   }
 
   /** Stimmungs-Kacheln (neu zeichnen, ohne die Seite neu aufzubauen) */
@@ -1089,7 +1813,7 @@ class DayView {
   buildRecall() {
     const key = this.key;
     const items = [];
-    const add = (label, k) => { if (this.store.has(k)) items.push({ label, k }); };
+    const add = (label, k) => { if (this.store.has(k) || this.store.getEnv(k)) items.push({ label, k }); };
 
     add('Vor 1 Monat', DateUtil.addMonths(key, -1));
     const firstKey = this.store.keys()[0] || key;
@@ -1104,12 +1828,16 @@ class DayView {
     for (const { label, k } of items) {
       const e = this.store.get(k);
       const mood = MOODS.find(m => m.value === e.mood);
+      const envText = e.env ? EnvService.summary(e.env) : '';
+      const workText = DiaryStore.hasWork(e) ? WorkService.summary(e.work) : '';
       card.append(h('button', { class: 'recall', type: 'button',
         onclick: () => { this.select(k); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         h('div', { class: 'when' }, `${label} · ${DateUtil.short(k)}`),
-        h('div', { style: 'font-weight:700' }, swatch(e.mood), mood ? mood.label : 'Keine Stimmung'),
+        DiaryStore.hasContent(e) ? h('div', { style: 'font-weight:700' }, swatch(e.mood), mood ? mood.label : 'Keine Stimmung') : null,
         e.events.length ? h('div', {}, e.events.join(' · ')) : null,
-        e.note ? h('div', { class: 's' }, truncate(e.note, 140)) : null));
+        e.note ? h('div', { class: 's' }, truncate(e.note, 140)) : null,
+        workText ? h('div', { class: 's' }, `Arbeit ${workText}`) : null,
+        envText ? h('div', { class: 's' }, envText) : null));
     }
     return card;
   }
@@ -1153,13 +1881,14 @@ class ListView {
       }
       const e = store.get(k);
       const mood = MOODS.find(m => m.value === e.mood);
-      const text = e.events.length ? e.events.join(' · ') : (mood ? mood.label : 'Notiz');
+      const text = e.events.length ? e.events.join(' · ') : (mood ? mood.label : (e.note.trim() ? 'Notiz' : 'Arbeitszeit'));
       card.append(h('button', { class: 'row', type: 'button', onclick: () => this.app.openDay(k) },
         h('div', { class: 'rd' + (e.mood ? ' m' : ''), style: `--c:${moodColor(e.mood)}` },
           h('div', { class: 'rdn' }, DateUtil.day(k)), h('div', { class: 'rdw' }, DateUtil.weekdayShort(k))),
         h('div', { class: 'rb' },
           h('div', {}, text),
-          e.note ? h('div', { class: 's', style: 'font-weight:500' }, truncate(e.note, 110)) : null)));
+          e.note ? h('div', { class: 's', style: 'font-weight:500' }, truncate(e.note, 110)) : null,
+          DiaryStore.hasWork(e) ? h('div', { class: 's', style: 'font-weight:500' }, `Arbeit ${WorkService.summary(e.work)}`) : null)));
     }
   }
 }
@@ -1233,6 +1962,7 @@ class StatsView {
     mount(container, h('h1', {}, 'Statistik'), h('div', { class: 'card' }, h('h2', {}, 'Zeitraum'), select));
 
     container.append(this.buildMoodCard(stats.moodStats(yr)));
+    container.append(this.buildWorkCard(stats.workStats(yr), stats.workRecent(), yr));
     container.append(this.buildEventsCard(stats.eventStats(yr), yr));
   }
 
@@ -1245,6 +1975,68 @@ class StatsView {
       h('span', { class: 'lbl' }, swatch(m.value), m.label),
       h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(ms.counts[i] / max) * 100}%;background:${moodColor(m.value)}` })),
       h('span', { class: 'val' }, String(ms.counts[i])))));
+    return card;
+  }
+
+  /** Arbeitszeit-Auswertung: Summen, Durchschnitte, Verteilung nach Monat/Jahr und Wochentag */
+  buildWorkCard(ws, recent, yr) {
+    const card = h('div', { class: 'card' }, h('h2', {}, 'Arbeitszeit'));
+    const dur = min => `${WorkTime.fmtDur(min)} h`;
+    const kv = (label, value) => h('div', { class: 'kv' }, h('span', {}, label), h('b', {}, value));
+    const thisYear = Number(DateUtil.today().slice(0, 4));
+
+    // Kurzüberblick (nur wenn der gewählte Zeitraum die Gegenwart enthält)
+    if ((yr === 'all' || yr === thisYear) && (recent.thisWeek.days || recent.lastWeek.days || recent.thisMonth.days)) {
+      const part = r => `${dur(r.min)} · ${r.days} ${r.days === 1 ? 'Tag' : 'Tage'}`;
+      card.append(kv('Diese Woche', part(recent.thisWeek)), kv('Letzte Woche', part(recent.lastWeek)),
+        kv('Dieser Monat', part(recent.thisMonth)), h('div', { style: 'height:16px' }));
+    }
+
+    if (!ws.days) {
+      card.append(h('div', { class: 'hint' }, 'Keine abgeschlossenen Arbeitszeiten im Zeitraum. Trage sie auf der Startseite ein oder erfasse sie per NFC-Tag.'));
+    } else {
+      card.append(
+        h('div', { class: 'work-total' },
+          h('div', { class: 'big' }, dur(ws.totalMin)),
+          h('div', { class: 's' }, `an ${ws.days} ${ws.days === 1 ? 'Arbeitstag' : 'Arbeitstagen'}`)),
+        kv('Ø pro Arbeitstag', dur(ws.avgDay)),
+        kv('Ø pro Woche', `${dur(ws.avgWeek)} (${ws.weekCount} ${ws.weekCount === 1 ? 'Woche' : 'Wochen'})`),
+        kv('Ø Beginn / Ende', `${WorkTime.clock(ws.avgStart)} / ${WorkTime.clock(ws.avgEnd)} Uhr`),
+        kv('Längster Tag', `${dur(ws.longest.min)} · ${DateUtil.short(ws.longest.key)}`),
+        kv('Kürzester Tag', `${dur(ws.shortest.min)} · ${DateUtil.short(ws.shortest.key)}`));
+
+      // Balken: Stunden je Monat (einzelnes Jahr) bzw. je Jahr (alle Jahre)
+      const items = yr === 'all'
+        ? Object.keys(ws.byYear).sort().map(y => ({ label: y, min: ws.byYear[y] }))
+        : MONTHS_SHORT.map((m, i) => ({ label: m, min: ws.byMonth[i] }));
+      const max = Math.max(...items.map(i => i.min), 1);
+      card.append(
+        h('h2', { style: 'margin-top:18px' }, yr === 'all' ? 'Stunden je Jahr' : 'Stunden je Monat'),
+        h('div', { class: 'mbars' }, ...items.map(i => h('div', { class: 'col' },
+          h('span', {}, i.min ? String(Math.round(i.min / 60)) : ''),
+          h('i', { style: `height:${i.min ? Math.max(3, Math.round((i.min / max) * 44)) : 0}px` }),
+          h('span', {}, i.label)))));
+
+      // Durchschnittliche Arbeitszeit je Wochentag (nur an Tagen mit Arbeit)
+      const avgs = ws.byWeekday.map(d => (d.days ? d.min / d.days : 0));
+      const maxAvg = Math.max(...avgs, 1);
+      card.append(
+        h('h2', { style: 'margin-top:18px' }, 'Ø Arbeitszeit je Wochentag'),
+        ...WEEKDAYS_MON.map((w, i) => h('div', { class: 'bar' },
+          h('span', { class: 'lbl short' }, w),
+          h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${(avgs[i] / maxAvg) * 100}%;background:var(--accent)` })),
+          h('span', { class: 'val', style: 'width:56px' }, avgs[i] ? dur(avgs[i]) : '–'))));
+    }
+
+    // Vergessene Enden: nicht mitgezählt, zum Korrigieren antippen
+    if (ws.incomplete.length) {
+      const n = ws.incomplete.length;
+      card.append(
+        h('div', { class: 'hint', style: 'margin-top:16px;color:var(--danger)' },
+          `${n} ${n === 1 ? 'Tag' : 'Tage'} mit fehlendem Ende (nicht mitgezählt) – zum Korrigieren antippen:`),
+        h('div', { class: 'datelist' }, ...ws.incomplete.slice(-12).reverse().map(k =>
+          h('button', { class: 'chip', type: 'button', onclick: () => this.app.openDay(k) }, DateUtil.short(k)))));
+    }
     return card;
   }
 
@@ -1317,6 +2109,8 @@ class MoreView {
         onclick: () => Exporter.deliver(`tagebuch-tage-${stamp}.csv`, Exporter.daysCsv(store), 'text/csv') }, 'Eine Zeile pro Tag'),
       h('button', { class: 'btn block', type: 'button',
         onclick: () => Exporter.deliver(`tagebuch-ereignisse-${stamp}.csv`, Exporter.eventsCsv(store), 'text/csv') }, 'Eine Zeile pro Ereignis'),
+      h('button', { class: 'btn block', type: 'button',
+        onclick: () => Exporter.deliver(`tagebuch-arbeitszeiten-${stamp}.csv`, Exporter.workCsv(store), 'text/csv') }, 'Arbeitszeiten (eine Zeile pro Tag)'),
       h('div', { class: 'hint' }, 'Auf dem iPhone öffnet sich das Teilen-Menü, z. B. „In Dateien sichern“.'));
 
     // --- Backup (verschlüsselt) ---
@@ -1355,7 +2149,7 @@ class MoreView {
         'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
       h('button', { class: 'btn danger block', type: 'button', onclick: () => this.clearAll() }, 'Alle Einträge löschen'));
 
-    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), exportCard, backupCard, infoCard);
+    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildWorkCard(), exportCard, backupCard, infoCard);
   }
 
   /** Passwortschutz: automatische Sperre, sofort sperren, Passwort ändern */
@@ -1387,6 +2181,58 @@ class MoreView {
       h('div', { class: 'stack' }, delaySel),
       form,
       h('div', { class: 'hint' }, 'Passwort vergessen = Daten nicht wiederherstellbar (außer über ein Backup).'));
+  }
+
+  /** Standort & Wetter: automatisches Speichern ein/aus, sofort speichern, Daten löschen */
+  buildEnvCard() {
+    const sel = h('select', { onchange: e => this.app.setAutoEnv(e.target.value === '1') },
+      h('option', { value: '1', selected: this.app.autoEnv }, 'Automatisch speichern: An'),
+      h('option', { value: '0', selected: !this.app.autoEnv }, 'Automatisch speichern: Aus'));
+    const msg = h('div', { class: 'hint', style: 'margin-bottom:10px' });
+    const now = h('button', { class: 'btn block', type: 'button', onclick: async () => {
+      msg.textContent = ENV_STATUS_TEXT.busy;
+      await this.app.recordEnv(true);
+      msg.textContent = ENV_STATUS_TEXT[this.app.envStatus] || 'Für heute gespeichert.';
+    } }, 'Heute jetzt speichern');
+    const del = h('button', { class: 'btn secondary block', type: 'button', onclick: () => {
+      if (!confirm('Alle gespeicherten Standort- und Wetterdaten löschen? Deine Einträge bleiben erhalten.')) return;
+      const n = this.app.store.clearEnv();
+      alert(`Daten von ${n} ${n === 1 ? 'Tag' : 'Tagen'} gelöscht.`);
+    } }, 'Standort- und Wetterdaten löschen');
+
+    return h('div', { class: 'card' },
+      h('h2', {}, 'Standort & Wetter'),
+      h('div', { class: 'stack' }, sel),
+      now, msg,
+      h('div', { class: 'hint', style: 'margin-bottom:14px' },
+        'Das iPhone führt Apps nicht im Hintergrund aus. Deshalb wird einmal pro Tag beim Öffnen der App gespeichert; das Wetter wird danach bis zu alle 3 Stunden aktualisiert. ' +
+        'Der Standort wird auf ca. 1 km gerundet und verschlüsselt im Tagebuch abgelegt. ' +
+        'Für Wetter und Ortsname werden diese gerundeten Koordinaten an open-meteo.com und nominatim.openstreetmap.org gesendet.'),
+      del);
+  }
+
+  /** Arbeitszeit per NFC-Tag/Kurzbefehl: Links zum Kopieren und Hinweise */
+  buildWorkCard() {
+    const base = location.origin + location.pathname.replace(/index\.html$/, '');
+    const copy = async action => {
+      const url = `${base}?arbeit=${action}`;
+      try { await navigator.clipboard.writeText(url); this.app.toast('Link kopiert'); }
+      catch (e) { prompt('Link zum Kopieren:', url); }
+    };
+    // Home-Bildschirm-App und Safari haben getrennte Speicher; der Kurzbefehl öffnet Safari
+    const standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+
+    return h('div', { class: 'card' },
+      h('h2', {}, 'Arbeitszeit per NFC-Tag'),
+      h('div', { class: 'hint', style: 'margin-bottom:12px' },
+        'Ein Kurzbefehl öffnet beim Scannen des NFC-Tags einen dieser Links. Die Uhrzeit wird sofort vorgemerkt und nach dem nächsten Entsperren ins Tagebuch übernommen. ' +
+        'Bis dahin liegen nur Aktion und Uhrzeit unverschlüsselt im Browser.'),
+      standalone ? h('div', { class: 'hint', style: 'margin-bottom:12px;color:var(--danger)' },
+        'Achtung: Du nutzt die App gerade vom Home-Bildschirm. Der Kurzbefehl öffnet Safari, das einen eigenen Speicher hat. ' +
+        'Nutze das Tagebuch für NFC daher in Safari (Lesezeichen) oder öffne den Link dort.') : null,
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle') }, 'Link kopieren: Beginn/Ende abwechselnd'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('start') }, 'Link kopieren: nur Beginn'),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('ende') }, 'Link kopieren: nur Ende'));
   }
 
   /** Backup einspielen (verschlüsselt oder altes unverschlüsseltes). Gibt eine Statusmeldung zurück. */
@@ -1469,6 +2315,9 @@ class LockScreen {
       h('p', {}, setup
         ? 'Lege ein Passwort fest. Deine Einträge werden damit verschlüsselt auf diesem Gerät gespeichert.' + (legacy ? ' Vorhandene Einträge werden übernommen.' : '')
         : 'Gib dein Passwort ein, um das Tagebuch zu öffnen.'),
+      WorkQueue.read().length
+        ? h('div', { class: 'pending' }, `Vorgemerkt: ${WorkQueue.describe().join(' · ')} – wird nach dem Entsperren gespeichert.`)
+        : null,
       pw, pw2, err, btn));
     this.el.hidden = false;
     document.body.classList.add('locked');
@@ -1495,11 +2344,17 @@ class App {
     this.store = new DiaryStore();
     this.vault = new Vault();
     this.stats = new Statistics(this.store);
+    this.env = new EnvService(this.store);
+    this.work = new WorkService(this.store);
+    this._toastTimer = null;
     this.lockScreen = new LockScreen(this);
     this.currentDate = DateUtil.today();
     this.tab = 'day';
     this.hiddenAt = null;
     this.saveErrorShown = false;
+    this.autoEnv = localStorage.getItem('tagebuch.autoEnv') !== '0'; // Standort/Wetter automatisch speichern
+    this.envStatus = '';                                              // Status der letzten Speicherung
+    this._envBusy = false;
     const saved = localStorage.getItem('tagebuch.lockDelay');
     this.lockDelay = saved !== null && !isNaN(Number(saved)) ? Number(saved) : 60;
 
@@ -1534,6 +2389,7 @@ class App {
       this.lockScreen.showMessage('Dieser Browser unterstützt keine Verschlüsselung. Bitte die App über https (GitHub Pages) öffnen.');
       return;
     }
+    this.captureWorkIntent(); // NFC-/Kurzbefehl-Aufruf vormerken, bevor der Sperrbildschirm erscheint
     this.lockScreen.show(this.vault.exists() ? 'unlock' : 'setup');
 
     // Automatisch sperren, wenn die App länger im Hintergrund war; beim Verlassen speichern
@@ -1545,6 +2401,7 @@ class App {
         const secs = (Date.now() - this.hiddenAt) / 1000;
         this.hiddenAt = null;
         if (this.lockDelay >= 0 && secs >= this.lockDelay) this.lockNow();
+        else this.recordEnv();
       }
     });
     window.addEventListener('pagehide', () => this.store.flush());
@@ -1554,11 +2411,14 @@ class App {
   /** Nach erfolgreichem Entsperren/Einrichten */
   async startSession(entries) {
     this.store.attach(this.vault, entries && typeof entries === 'object' ? entries : {});
+    const workMessages = this.work.applyQueue().map(r => r.message); // vorgemerkte Arbeitszeit-Aktionen übernehmen
     this.currentDate = DateUtil.today();
     this.tab = 'day';
     this.lockScreen.hide();
     this.render();
     window.scrollTo(0, 0);
+    if (workMessages.length) this.toast(workMessages.join('\n'), 7000);
+    this.recordEnv(); // Standort & Wetter für heute speichern (läuft im Hintergrund der Seite)
   }
 
   /** Sperren: speichern, Daten aus dem Speicher und der Anzeige entfernen */
@@ -1573,6 +2433,53 @@ class App {
   setLockDelay(secs) {
     this.lockDelay = secs;
     localStorage.setItem('tagebuch.lockDelay', String(secs));
+  }
+
+  setAutoEnv(on) {
+    this.autoEnv = on;
+    localStorage.setItem('tagebuch.autoEnv', on ? '1' : '0');
+    if (on) this.recordEnv();
+  }
+
+  /**
+   * Aufruf aus Kurzbefehl/NFC-Tag erkennen (?arbeit=start|ende|toggle) und vormerken.
+   * Der Parameter wird danach aus der Adresse entfernt, damit ein Neuladen nichts doppelt auslöst.
+   */
+  captureWorkIntent() {
+    try {
+      const action = new URLSearchParams(location.search).get('arbeit');
+      if (action === null) return;
+      history.replaceState(null, '', location.pathname + location.hash);
+      if (WORK_ACTIONS.includes(action)) WorkQueue.add(action);
+    } catch (e) { /* ohne Vormerken weiterarbeiten */ }
+  }
+
+  /** Kurze Hinweismeldung unten einblenden */
+  toast(text, ms = 5000) {
+    const el = document.getElementById('toast');
+    if (!el || !text) return;
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  }
+
+  /** Standort & Wetter für heute speichern (automatisch beim Öffnen oder manuell per Button) */
+  async recordEnv(manual = false) {
+    if (!this.vault.unlocked || this._envBusy) return;
+    if (!manual && (!this.autoEnv || !this.env.needsUpdate())) return;
+    this._envBusy = true;
+    this.envStatus = 'busy';
+    this.refreshEnvCard();
+    try { this.envStatus = await this.env.recordToday(manual); }
+    catch (e) { this.envStatus = 'unavailable'; }
+    this._envBusy = false;
+    this.refreshEnvCard();
+  }
+
+  /** Karte "Ort & Wetter" auf der Startseite neu zeichnen, falls sie gerade sichtbar ist */
+  refreshEnvCard() {
+    if (this.tab === 'day' && this.vault.unlocked && this.views.day.envBox) this.views.day.refreshEnv();
   }
 
   /* Alte, unverschlüsselte Daten (Version 1 der App) einmalig übernehmen */
@@ -1608,6 +2515,13 @@ class App {
 }
 
 new App().boot();
+
+/* ---------- Offline-Nutzung: Service Worker registrieren (benötigt https, z. B. GitHub Pages) ---------- */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 </script>
 </body>
 </html>
