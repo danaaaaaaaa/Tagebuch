@@ -441,6 +441,8 @@ const WORK_ACTIONS = ['start', 'ende', 'toggle'];
 const WORK_LABELS = { start: 'Beginn', ende: 'Ende', toggle: 'Stempelung' };
 /** Arbeitsorte (Feld "o" eines Zeitblocks); ohne Angabe = Ort unbekannt */
 const WORK_PLACES = { buero: 'Büro', ho: 'Homeoffice' };
+/** Schnell-Einträge per Kurzbefehl (über den Briefkasten): Ereignis, Stimmung, Notiz */
+const ENTRY_ACTIONS = ['ereignis', 'stimmung', 'notiz'];
 /** Alte Warteschlange (frühere Version); wird beim Start einmalig übernommen und gelöscht */
 const WORK_QUEUE_KEY = 'tagebuch.workQueue';
 /** Ungeschützter Bereich: Einträge ab heute (und laufende Arbeitszeit-Blöcke) sowie die Namen bekannter Ereignisse */
@@ -1524,9 +1526,11 @@ class CloudInbox {
             '.read': '$secret.length >= 24',
             '.write': '$secret.length >= 24',
             $id: {
-              '.validate': "newData.hasChildren(['a','ts']) && newData.child('a').val().matches(/^(start|ende|toggle)$/) && newData.child('ts').isNumber()",
+              '.validate': "newData.hasChildren(['a','ts']) && newData.child('a').val().matches(/^(start|ende|toggle|ereignis|stimmung|notiz)$/) && newData.child('ts').isNumber()",
               a: { '.validate': true }, ts: { '.validate': true },
               o: { '.validate': "newData.val() == 'buero' || newData.val() == 'ho'" },
+              t: { '.validate': 'newData.isString() && newData.val().length > 0 && newData.val().length <= 500' },
+              m: { '.validate': 'newData.isNumber() && newData.val() >= 1 && newData.val() <= 5' },
               $other: { '.validate': false },
             },
           },
@@ -1537,6 +1541,14 @@ class CloudInbox {
   /** Text für den Kurzbefehl (Anfragetext, die Server-Uhrzeit trägt Firebase selbst ein) */
   static body(action, place) { return `{"a":"${action}",${WORK_PLACES[place] ? `"o":"${place}",` : ''}"ts":{".sv":"timestamp"}}`; }
 
+  /** Ist ein Briefkasten-Eintrag gültig? (Stempel mit optionalem Ort, Ereignis/Notiz mit Text, Stimmung 1–5) */
+  static validItem(v) {
+    if (!v || typeof v.ts !== 'number' || !isFinite(v.ts)) return false;
+    if (WORK_ACTIONS.includes(v.a)) return v.o === undefined || !!WORK_PLACES[v.o];
+    if (v.a === 'stimmung') return Number.isInteger(v.m) && v.m >= 1 && v.m <= 5;
+    if (v.a === 'ereignis' || v.a === 'notiz') return typeof v.t === 'string' && v.t.trim() !== '' && v.t.length <= 500;
+    return false;
+  }
   /** Alle Einträge holen: [{ id, a, ts, ok }] nach Zeit sortiert; wirft bei Netz-/Zugriffsfehlern */
   static async fetchAll(cfg) {
     const res = await fetch(CloudInbox.endpoint(cfg), { cache: 'no-store' });
@@ -1546,7 +1558,7 @@ class CloudInbox {
     // ungültige Einträge werden mitgeliefert (ok=false), damit der Briefkasten auch davon geleert wird
     return Object.entries(data)
       .map(([id, v]) => ({ id, a: v && v.a, ts: v && v.ts, o: v && WORK_PLACES[v.o] ? v.o : undefined,
-        ok: !!v && WORK_ACTIONS.includes(v.a) && typeof v.ts === 'number' && isFinite(v.ts) && (v.o === undefined || !!WORK_PLACES[v.o]) }))
+        t: v && typeof v.t === 'string' ? v.t : undefined, m: v && v.m, ok: CloudInbox.validItem(v) }))
       .sort((x, y) => (x.ok ? x.ts : Infinity) - (y.ok ? y.ts : Infinity));
   }
   /** Einen Stempel in der Cloud löschen */
@@ -2552,6 +2564,12 @@ class MoreView {
           h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body(a, pk), 'Text')) }, `Text kopieren: ${label}`)),
       ]),
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(CloudInbox.rules(), 'Regeln') }, 'Datenbank-Regeln kopieren'),
+      h('div', { class: 'hint', style: 'margin:12px 0 8px;font-weight:700' }, 'Schnell-Einträge per Kurzbefehl (z. B. vom Home-Bildschirm):'),
+      h('div', { class: 'hint', style: 'margin-bottom:10px' },
+        'Lege einen Kurzbefehl mit „Inhalte von URL abrufen“ an: Methode POST, dieselbe Adresse wie oben, Anfragetext „JSON“ mit diesen Feldern: ' +
+        'a = ereignis, notiz oder stimmung (Text) · t = dein Text, z. B. aus „Nach Eingabe fragen“ (Text, höchstens 500 Zeichen; bei ereignis/notiz) · ' +
+        'm = Zahl 1 bis 5 (bei stimmung) · ts = Wörterbuch mit dem Eintrag „.sv“ = timestamp (Text). ' +
+        'Beim Teilen-Menü des Kurzbefehls „Zum Home-Bildschirm“ wählen. Achtung: Ereignis- und Notiztexte liegen bis zur Abholung im Firebase-Briefkasten.'),
       h('div', { class: 'hint' },
         'Wer Adresse und Code kennt, kann Stempel einlegen und lesen. Halte den Code geheim. Übertragen werden nur Aktion und Uhrzeit, keine Tagebuchinhalte.'));
   }
@@ -2752,6 +2770,7 @@ class App {
     this.render();
     window.scrollTo(0, 0);
     this.recordEnv(); // Standort & Wetter für heute speichern (läuft im Hintergrund der Seite)
+    this.syncInbox(); // neue Stempel/Schnell-Einträge aus dem Briefkasten abholen
   }
 
   /** Sperren: speichern, vergangene Tage aus Speicher und Anzeige entfernen; der heutige Tag bleibt offen */
@@ -2825,6 +2844,7 @@ class App {
       const messages = [];
       let last = null;
       for (const it of fresh) {
+        if (ENTRY_ACTIONS.includes(it.a)) { messages.push(this.applyEntryItem(it)); continue; }
         // gleiche Aktion kurz hintereinander = doppeltes Auslesen des NFC-Tags
         const dup = last && last.a === it.a && last.o === it.o && it.ts - last.ts < WORK_DEBOUNCE_MS;
         if (!dup) messages.push(this.work.apply(it.a, WorkTime.stamp(new Date(it.ts)), it.o).message);
@@ -2846,6 +2866,23 @@ class App {
       this.syncStatus = `Briefkasten nicht erreichbar: ${e && e.message ? e.message : 'kein Internet?'}`;
     }
     this._syncBusy = false;
+  }
+
+  /** Schnell-Eintrag aus dem Briefkasten in den Tag übernehmen (Tag = Tag der Server-Uhrzeit); gibt eine Meldung zurück */
+  applyEntryItem(it) {
+    const day = DateUtil.toKey(new Date(it.ts));
+    const store = this.store;
+    if (it.a === 'ereignis') {
+      const text = it.t.trim().replace(/\s+/g, ' ');
+      return store.addEvent(day, text) ? `Ereignis „${text}“ gespeichert` : `Ereignis „${text}“ war schon eingetragen`;
+    }
+    if (it.a === 'stimmung') {
+      store.update(day, { mood: it.m });
+      return `Stimmung gespeichert: ${MOODS.find(x => x.value === it.m).label}`;
+    }
+    const cur = store.get(day).note;
+    store.setNote(day, cur ? `${cur}\n${it.t.trim()}` : it.t.trim());
+    return 'Notiz ergänzt';
   }
 
   /** Vorgemerkte Aktionen der Vorversion (Warteschlange) einmalig übernehmen */
