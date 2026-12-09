@@ -15,8 +15,8 @@
    Design-Variablen (hell / dunkel automatisch)
    ===================================================================== */
 :root {
-  --bg: #f6f3ec;
-  --surface: rgba(255, 255, 255, .86);
+  --bg: #f6f6f4;
+  --surface: #ffffff;
   --surface-solid: #ffffff;
   --text: #1b2226;
   --muted: #6f7a7d;
@@ -26,11 +26,10 @@
   --accent-soft: rgba(14, 124, 134, .12);
   --on-accent: #ffffff;               /* Schrift auf Akzentflächen */
   --glow: rgba(14, 124, 134, .20);    /* Leuchten hinter Hauptknöpfen */
-  --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
   --none: rgba(110, 100, 80, .10);   /* Tag ohne Eintrag / neutrale Fläche */
   --partial: #aab0c4;                 /* Eintrag ohne Stimmung */
   --danger: #e5484d;
-  --shadow: 0 1px 2px rgba(20, 22, 40, .04), 0 10px 28px rgba(20, 22, 40, .07);
+  --shadow: none;
   /* Stimmungsfarben 1 (sehr schlecht) bis 5 (sehr gut) */
   --m1: #f0616d;
   --m2: #f7a35c;
@@ -40,9 +39,9 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #101417;
-    --surface: rgba(28, 36, 40, .8);
-    --surface-solid: #1a2327;
+    --bg: #121414;
+    --surface: #1b1e1f;
+    --surface-solid: #1b1e1f;
     --text: #eef3f3;
     --muted: #93a2a5;
     --line: rgba(255, 255, 255, .08);
@@ -53,7 +52,7 @@
     --glow: rgba(79, 195, 201, .22);
     --none: rgba(255, 255, 255, .07);
     --partial: #5b6075;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px rgba(0, 0, 0, .35);
+    --shadow: none;
   }
 }
 
@@ -68,13 +67,6 @@ body {
   color: var(--text);
   font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
 }
-/* weicher Farbverlauf im Hintergrund */
-body::before {
-  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(700px 380px at 0% -5%, var(--glow), transparent 65%),
-    radial-gradient(640px 380px at 100% 0%, rgba(240, 170, 60, .14), transparent 65%);
-}
 [hidden] { display: none !important; }
 #app {
   max-width: 640px; margin: 0 auto;
@@ -82,7 +74,7 @@ body::before {
 }
 body.locked #app, body.locked #tabbar { display: none; }
 
-h1 { font-family: var(--serif); font-size: 32px; font-weight: 700; letter-spacing: -.02em; margin: 6px 4px 16px; }
+h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin: 6px 4px 16px; }
 h2 {
   font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--muted); margin: 0 0 12px; font-weight: 700;
@@ -94,8 +86,7 @@ button:active { transform: scale(.97); }
 
 .card {
   background: var(--surface); border: 1px solid var(--line);
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
-  border-radius: 24px; padding: 18px; margin-bottom: 14px; box-shadow: var(--shadow);
+  border-radius: 16px; padding: 16px; margin-bottom: 12px;
 }
 .hint { color: var(--muted); font-size: 14px; }
 .s { color: var(--muted); font-size: 13px; }
@@ -112,12 +103,12 @@ textarea { min-height: 150px; resize: vertical; }
 
 /* Buttons */
 .btn {
-  background: linear-gradient(135deg, var(--accent), var(--accent2)); color: var(--on-accent);
-  border: 0; border-radius: 16px; padding: 14px 18px; font-weight: 700;
-  box-shadow: 0 8px 20px var(--glow); transition: transform .12s;
+  background: var(--accent); color: var(--on-accent);
+  border: 0; border-radius: 12px; padding: 14px 18px; font-weight: 700;
+  transition: transform .12s;
 }
 .btn.secondary { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
-.btn.danger { background: var(--danger); box-shadow: 0 8px 20px rgba(229, 72, 77, .25); }
+.btn.danger { background: var(--danger); }
 .btn:disabled { opacity: .6; }
 .btn.block { display: block; width: 100%; margin-bottom: 10px; }
 .pill {
@@ -151,7 +142,7 @@ textarea { min-height: 150px; resize: vertical; }
    Kalender (Startseite)
    ===================================================================== */
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 8px; }
-.cal-title { font-family: var(--serif); font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.cal-title { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .cal-title .yr { color: var(--muted); font-weight: 600; }
 .cal-nav { display: flex; gap: 6px; align-items: center; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
@@ -174,7 +165,7 @@ textarea { min-height: 150px; resize: vertical; }
    ===================================================================== */
 .day-head { margin: 4px 4px 14px; }
 .day-head .rel { font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
-.day-head .dl { font-family: var(--serif); font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+.day-head .dl { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 
 .cardhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; min-height: 34px; }
 .cardhead h2 { margin: 0; }
@@ -342,12 +333,7 @@ textarea { min-height: 150px; resize: vertical; }
    Sperrbildschirm
    ===================================================================== */
 #lock { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: var(--bg); overflow: auto; }
-#lock::before {
-  content: ''; position: fixed; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(700px 420px at 0% 0%, var(--glow), transparent 65%),
-    radial-gradient(640px 420px at 100% 100%, rgba(240, 170, 60, .16), transparent 65%);
-}
+#lock::before { display: none; }
 .lock-card { position: relative; width: 100%; max-width: 360px; text-align: center; }
 .lock-logo {
   width: 78px; height: 78px; margin: 0 auto 20px; border-radius: 26px; color: var(--on-accent);
@@ -359,6 +345,26 @@ textarea { min-height: 150px; resize: vertical; }
 .lock-card p { color: var(--muted); margin: 0 0 22px; font-size: 15px; }
 .lock-card input { margin-bottom: 10px; text-align: center; background: var(--surface-solid); }
 .err { color: var(--danger); font-size: 14px; font-weight: 600; min-height: 22px; margin-bottom: 8px; }
+/* Info-Symbol (i) und Aufklapp-Menüs */
+.infohead { margin-bottom: 12px; }
+.infohead .cardhead { margin-bottom: 0; }
+.info {
+  width: 24px; height: 24px; padding: 0; border-radius: 50%; flex: none;
+  border: 1.5px solid var(--muted); background: transparent; color: var(--muted);
+  font-size: 13px; font-weight: 700; line-height: 1;
+}
+.info[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
+.infohead .tip { margin-top: 8px; }
+.dd { margin: 0 0 10px; border-radius: 12px; background: var(--none); }
+.dd > summary {
+  list-style: none; cursor: pointer; padding: 12px 14px; font-weight: 600;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.dd > summary::-webkit-details-marker { display: none; }
+.dd > summary::after { content: '▾'; color: var(--muted); }
+.dd[open] > summary::after { content: '▴'; }
+.dd > .ddbody { padding: 2px 14px 8px; }
+.dd .btn.secondary { background: var(--surface-solid); }
 </style>
 </head>
 
@@ -450,7 +456,7 @@ const LIVE_KEY = 'tagebuch.live';
 /** Briefkasten: Einstellungen (Datenbank-Adresse + Code) und bereits übernommene Stempel-IDs */
 const SYNC_KEY = 'tagebuch.sync';
 const SYNC_DONE_KEY = 'tagebuch.syncDone';
-const CATALOG_KEY = 'tagebuch.catalog';
+const CATALOG_KEY = 'tagebuch.catalog';   // früher: Ereignisnamen im Klartext; wird beim Start gelöscht
 const WORK_LAST_KEY = 'tagebuch.workLast';
 /** Gleiche Aktion innerhalb dieser Zeit gilt als doppelte Auslösung (NFC liest manchmal zweimal) */
 const WORK_DEBOUNCE_MS = 30 * 1000;
@@ -530,6 +536,19 @@ function mount(parent, ...nodes) {
     parent.append(n.nodeType ? n : document.createTextNode(String(n)));
   }
   return parent;
+}
+
+/** Überschrift mit Info-Symbol (i): der Hinweistext klappt erst beim Antippen auf */
+function infoHead(title, text) {
+  const tip = h('div', { class: 'hint tip', hidden: true }, text);
+  const btn = h('button', { class: 'info', type: 'button', 'aria-label': 'Info', 'aria-expanded': 'false',
+    onclick: () => { tip.hidden = !tip.hidden; btn.setAttribute('aria-expanded', String(!tip.hidden)); } }, 'i');
+  return h('div', { class: 'infohead' }, h('div', { class: 'cardhead' }, h('h2', {}, title), btn), tip);
+}
+
+/** Aufklapp-Menü (Dropdown) für selten gebrauchte Bedienelemente */
+function dropdown(title, ...children) {
+  return h('details', { class: 'dd' }, h('summary', {}, title), h('div', { class: 'ddbody' }, children));
 }
 
 /** Kleines farbiges Quadrat für eine Stimmung */
@@ -710,14 +729,6 @@ class DiaryStore {
       return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
     } catch (e) { return {}; }
   }
-  /** Gemerkte Ereignisnamen (damit die Vorschläge auch ohne Entsperren funktionieren) */
-  static readCatalog() {
-    try {
-      const d = JSON.parse(localStorage.getItem(CATALOG_KEY) || '[]');
-      return Array.isArray(d) ? d.filter(c => c && typeof c.t === 'string' && c.t.trim()) : [];
-    } catch (e) { return []; }
-  }
-
   /** Nach dem Entsperren: Tresor-Einträge mit dem ungeschützten Bereich zusammenführen */
   attach(vault, vaultEntries) {
     const merged = vaultEntries && typeof vaultEntries === 'object' ? vaultEntries : {};
@@ -790,12 +801,10 @@ class DiaryStore {
     const { past, live } = this.partition();
     const pastJson = vault ? JSON.stringify(past) : null;
     const liveJson = JSON.stringify(live);
-    const catalogJson = vault ? JSON.stringify(this.eventCatalog().map(c => ({ t: c.title, n: c.count }))) : null;
     this._chain = this._chain
       .then(async () => {
         if (vault) await vault.save(pastJson);
         localStorage.setItem(LIVE_KEY, liveJson);
-        if (catalogJson) localStorage.setItem(CATALOG_KEY, catalogJson);
       })
       .catch(e => { if (this.onError) this.onError(e); });
     return this._chain;
@@ -915,28 +924,17 @@ class DiaryStore {
     return true;
   }
 
-  /** Alle bisher verwendeten Ereignisse mit Häufigkeit, sortiert nach Häufigkeit und Aktualität */
+  /** Alle bisher verwendeten Ereignisse mit Häufigkeit; gesperrt leer (Vorschläge würden vergangene Einträge verraten) */
   eventCatalog() {
+    if (!this.vault) return [];
     if (this._catalog) return this._catalog;
     const map = new Map();
-    if (this.vault) {
-      for (const key of this.keys()) {
-        for (const title of this.entries[key].events) {
-          const n = norm(title);
-          const item = map.get(n) || { norm: n, title, count: 0, last: key };
-          item.title = title; item.count++; item.last = key;
-          map.set(n, item);
-        }
-      }
-    } else {
-      // gesperrt: gemerkte Namen + Ereignisse der ungeschützten Tage
-      for (const c of DiaryStore.readCatalog()) {
-        map.set(norm(c.t), { norm: norm(c.t), title: c.t, count: Math.max(1, Number(c.n) || 1), last: '' });
-      }
-      for (const key of this.keys()) {
-        for (const title of this.entries[key].events) {
-          if (!map.has(norm(title))) map.set(norm(title), { norm: norm(title), title, count: 1, last: key });
-        }
+    for (const key of this.keys()) {
+      for (const title of this.entries[key].events) {
+        const n = norm(title);
+        const item = map.get(n) || { norm: n, title, count: 0, last: key };
+        item.title = title; item.count++; item.last = key;
+        map.set(n, item);
       }
     }
     this._catalog = [...map.values()].sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : -1));
@@ -1538,17 +1536,6 @@ class CloudInbox {
       },
     }, null, 2);
   }
-  /** Text für den Kurzbefehl (Anfragetext, die Server-Uhrzeit trägt Firebase selbst ein) */
-  static body(action, place) { return `{"a":"${action}",${WORK_PLACES[place] ? `"o":"${place}",` : ''}"ts":{".sv":"timestamp"}}`; }
-
-  /** Ist ein Briefkasten-Eintrag gültig? (Stempel mit optionalem Ort, Ereignis/Notiz mit Text, Stimmung 1–5) */
-  static validItem(v) {
-    if (!v || typeof v.ts !== 'number' || !isFinite(v.ts)) return false;
-    if (WORK_ACTIONS.includes(v.a)) return v.o === undefined || !!WORK_PLACES[v.o];
-    if (v.a === 'stimmung') return Number.isInteger(v.m) && v.m >= 1 && v.m <= 5;
-    if (v.a === 'ereignis' || v.a === 'notiz') return typeof v.t === 'string' && v.t.trim() !== '' && v.t.length <= 500;
-    return false;
-  }
   /** Alle Einträge holen: [{ id, a, ts, ok }] nach Zeit sortiert; wirft bei Netz-/Zugriffsfehlern */
   static async fetchAll(cfg) {
     const res = await fetch(CloudInbox.endpoint(cfg), { cache: 'no-store' });
@@ -1784,7 +1771,6 @@ class DayView {
     this.input.addEventListener('input', () => this.refreshSuggestions());
     this.chipBox = h('div', { class: 'chips' });
     this.chipWrap = h('div', { class: 'suggest' },
-      h('div', { class: 'hint' }, 'Passt zu früheren Einträgen – antippen zum Übernehmen:'),
       this.chipBox);
     const form = h('form', { class: 'addrow', onsubmit: e => { e.preventDefault(); this.addEvent(this.input.value); } },
       this.input, h('button', { class: 'btn', type: 'submit', 'aria-label': 'Hinzufügen' }, icon('plus')));
@@ -2372,14 +2358,13 @@ class MoreView {
 
     // --- Export ---
     const exportCard = h('div', { class: 'card' },
-      h('h2', {}, 'Export für Excel (CSV)'),
+      infoHead('Export für Excel (CSV)', 'Auf dem iPhone öffnet sich das Teilen-Menü, z. B. „In Dateien sichern“.'),
       h('button', { class: 'btn block', type: 'button',
         onclick: () => Exporter.deliver(`tagebuch-tage-${stamp}.csv`, Exporter.daysCsv(store), 'text/csv') }, 'Eine Zeile pro Tag'),
       h('button', { class: 'btn block', type: 'button',
         onclick: () => Exporter.deliver(`tagebuch-ereignisse-${stamp}.csv`, Exporter.eventsCsv(store), 'text/csv') }, 'Eine Zeile pro Ereignis'),
       h('button', { class: 'btn block', type: 'button',
-        onclick: () => Exporter.deliver(`tagebuch-arbeitszeiten-${stamp}.csv`, Exporter.workCsv(store), 'text/csv') }, 'Arbeitszeiten (eine Zeile pro Tag)'),
-      h('div', { class: 'hint' }, 'Auf dem iPhone öffnet sich das Teilen-Menü, z. B. „In Dateien sichern“.'));
+        onclick: () => Exporter.deliver(`tagebuch-arbeitszeiten-${stamp}.csv`, Exporter.workCsv(store), 'text/csv') }, 'Arbeitszeiten (eine Zeile pro Tag)'));
 
     // --- Backup (verschlüsselt) ---
     const bpw = h('input', { type: 'password', placeholder: 'Backup-Passwort', autocomplete: 'off' });
@@ -2400,9 +2385,7 @@ class MoreView {
       bmsg.textContent = 'Verschlüsseltes Backup erstellt.';
     };
     const backupCard = h('div', { class: 'card' },
-      h('h2', {}, 'Backup (verschlüsselt)'),
-      h('div', { class: 'hint', style: 'margin-bottom:12px' },
-        'Das Backup wird mit einem eigenen Passwort verschlüsselt. Ohne dieses Passwort lässt es sich nicht öffnen – merke es dir gut.'),
+      infoHead('Backup (verschlüsselt)', 'Das Backup wird mit einem eigenen Passwort verschlüsselt. Ohne dieses Passwort lässt es sich nicht öffnen – merke es dir gut.'),
       h('div', { class: 'stack' }, bpw, bpw2),
       bmsg,
       h('button', { class: 'btn block', type: 'button', onclick: saveBackup }, 'Backup speichern'),
@@ -2411,10 +2394,8 @@ class MoreView {
 
     // --- Info & Löschen ---
     const infoCard = h('div', { class: 'card' },
-      h('h2', {}, 'Info'),
-      h('div', {}, `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} eingetragen`),
-      h('div', { class: 'hint', style: 'margin:8px 0 16px' },
-        'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
+      infoHead('Info', 'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
+      h('div', { style: 'margin-bottom:14px' }, `${dayCount} ${dayCount === 1 ? 'Tag' : 'Tage'} eingetragen`),
       h('button', { class: 'btn danger block', type: 'button', onclick: () => this.clearAll() }, 'Alle Einträge löschen'));
 
     // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
@@ -2423,18 +2404,15 @@ class MoreView {
       open ? [exportCard, backupCard, infoCard] : null);
   }
 
-  /** Passwortschutz: automatische Sperre, sofort sperren, Passwort ändern */
+  /** Passwortschutz: sofort sperren, automatische Sperre, Face ID, Passwort ändern */
   buildSecurityCard() {
     if (!this.app.vault.unlocked) {
       return h('div', { class: 'card' },
-        h('h2', {}, 'Passwortschutz'),
-        h('div', { class: 'hint', style: 'margin-bottom:12px' },
-          'Das Passwort schützt vergangene Einträge. Der heutige Tag, die Arbeitszeit-Stempelung und Standort/Wetter funktionieren ohne Passwort.'),
+        infoHead('Passwortschutz', 'Das Passwort schützt vergangene Einträge. Der heutige Tag, die Arbeitszeit-Stempelung und Standort/Wetter funktionieren ohne Passwort.'),
         h('button', { class: 'btn block', type: 'button', onclick: () => this.app.requestUnlock('more') }, 'Entsperren'));
     }
-    const delaySel = h('select', { onchange: e => this.app.setLockDelay(Number(e.target.value)) },
-      ...LOCK_OPTIONS.map(o => h('option', { value: String(o.secs), selected: o.secs === this.app.lockDelay }, o.label)));
-
+    const delaySel = h('select', { 'aria-label': 'Automatisch sperren', onchange: e => this.app.setLockDelay(Number(e.target.value)) },
+      ...LOCK_OPTIONS.map(o => h('option', { value: String(o.secs), selected: o.secs === this.app.lockDelay }, `Automatisch sperren: ${o.label}`)));
     const cur = h('input', { type: 'password', placeholder: 'Aktuelles Passwort', autocomplete: 'current-password' });
     const n1 = h('input', { type: 'password', placeholder: 'Neues Passwort', autocomplete: 'new-password' });
     const n2 = h('input', { type: 'password', placeholder: 'Neues Passwort wiederholen', autocomplete: 'new-password' });
@@ -2447,20 +2425,39 @@ class MoreView {
       if (n1.value !== n2.value) { msg.textContent = 'Die neuen Passwörter stimmen nicht überein.'; return; }
       await this.app.store.flush();
       await this.app.vault.changePassword(n1.value, this.app.store.pastJson());
+      const hadBio = Biometric.enabled();
+      Biometric.disable();                       // das dort gespeicherte Passwort wäre veraltet
       cur.value = n1.value = n2.value = '';
-      alert('Passwort geändert.');
+      alert('Passwort geändert.' + (hadBio ? ' Face ID wurde ausgeschaltet und kann neu eingerichtet werden.' : ''));
+      this.app.render();
     } },
       cur, n1, n2, msg, h('button', { class: 'btn secondary block', type: 'submit' }, 'Passwort ändern'));
-
     return h('div', { class: 'card' },
-      h('h2', {}, 'Passwortschutz'),
-      h('button', { class: 'btn block', type: 'button', onclick: () => this.app.lockNow() }, 'Jetzt sperren'),
-      h('div', { class: 'hint', style: 'margin:6px 0 6px' }, 'Automatisch sperren:'),
-      h('div', { class: 'stack' }, delaySel),
-      form,
-      h('div', { class: 'hint' },
+      infoHead('Passwortschutz',
         'Das Passwort schützt vergangene Tage. Der heutige Tag bleibt ohne Passwort nutzbar und wird beim nächsten Entsperren in den verschlüsselten Bereich übernommen. ' +
-        'Passwort vergessen = vergangene Tage nicht wiederherstellbar (außer über ein Backup).'));
+        'Passwort vergessen = vergangene Tage nicht wiederherstellbar (außer über ein Backup).'),
+      h('button', { class: 'btn block', type: 'button', onclick: () => this.app.lockNow() }, 'Jetzt sperren'),
+      h('div', { class: 'stack' }, delaySel),
+      this.buildBiometricMenu(),
+      dropdown('Passwort ändern', form));
+  }
+
+  /** Aufklapp-Menü zum Ein-/Ausschalten von Face ID (nur wenn das Gerät WebAuthn kann) */
+  buildBiometricMenu() {
+    if (!Biometric.supported()) return null;
+    if (Biometric.enabled()) {
+      return dropdown('Face ID: an', h('button', { class: 'btn secondary block', type: 'button',
+        onclick: () => { Biometric.disable(); this.app.render(); } }, 'Face ID ausschalten'));
+    }
+    const pw = h('input', { type: 'password', placeholder: 'Aktuelles Passwort', autocomplete: 'current-password' });
+    const msg = h('div', { class: 'hint', style: 'margin-bottom:10px' });
+    const go = h('button', { class: 'btn secondary block', type: 'button', onclick: async () => {
+      msg.textContent = '';
+      if (!(await this.app.vault.verify(pw.value))) { msg.textContent = 'Das Passwort ist falsch.'; return; }
+      try { await Biometric.enable(pw.value); this.app.toast('Face ID aktiviert'); this.app.render(); }
+      catch (e) { Biometric.disable(); msg.textContent = Biometric.errorText(e); }
+    } }, 'Face ID aktivieren');
+    return dropdown('Face ID', h('div', { class: 'stack' }, pw), msg, go);
   }
 
   /** Standort & Wetter: automatisches Speichern ein/aus, sofort speichern, Daten löschen */
@@ -2479,43 +2476,34 @@ class MoreView {
       const n = this.app.store.clearEnv();
       alert(`Daten von ${n} ${n === 1 ? 'Tag' : 'Tagen'} gelöscht.`);
     } }, 'Standort- und Wetterdaten löschen');
-
     return h('div', { class: 'card' },
-      h('h2', {}, 'Standort & Wetter'),
-      h('div', { class: 'stack' }, sel),
-      now, msg,
-      h('div', { class: 'hint', style: 'margin-bottom:14px' },
+      infoHead('Standort & Wetter',
         'Das iPhone führt Apps nicht im Hintergrund aus. Deshalb wird einmal pro Tag beim Öffnen der App gespeichert; das Wetter wird danach bis zu alle 3 Stunden aktualisiert. ' +
         'Der Standort wird auf ca. 1 km gerundet beim Tag gespeichert; vergangene Tage sind verschlüsselt, der heutige liegt bis zum nächsten Entsperren unverschlüsselt im Browser. ' +
         'Für Wetter und Ortsname werden diese gerundeten Koordinaten an open-meteo.com und nominatim.openstreetmap.org gesendet.'),
+      h('div', { class: 'stack' }, sel),
+      now, msg,
       this.app.vault.unlocked ? del : null);
   }
 
-  /** Arbeitszeit per NFC-Tag/Kurzbefehl: Links zum Kopieren und Hinweise */
+  /** Arbeitszeit per NFC-Tag: Links zum Kopieren (je Ort Beginn und Ende) */
   buildWorkCard() {
     const base = location.origin + location.pathname.replace(/index\.html$/, '');
-    const copy = async (action, ort = '') => {
-      const url = `${base}?arbeit=${action}${ort ? `&ort=${ort}` : ''}`;
+    const copy = async (action, ort) => {
+      const url = `${base}?arbeit=${action}&ort=${ort}`;
       try { await navigator.clipboard.writeText(url); this.app.toast('Link kopiert'); }
       catch (e) { prompt('Link zum Kopieren:', url); }
     };
-    // Home-Bildschirm-App und Safari haben getrennte Speicher; der Kurzbefehl öffnet Safari
-    const standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-
     return h('div', { class: 'card' },
-      h('h2', {}, 'Arbeitszeit per NFC-Tag'),
-      h('div', { class: 'hint', style: 'margin-bottom:12px' },
+      infoHead('Arbeitszeit per NFC-Tag',
         'Ein Kurzbefehl öffnet beim Scannen des NFC-Tags einen dieser Links. Die Uhrzeit wird sofort und ohne Passwort im heutigen Tag gespeichert. ' +
         'Ein laufender Zeitblock bleibt bis zum Stempel-Ende ungeschützt, danach wird er wie alle vergangenen Tage verschlüsselt.'),
-      standalone ? h('div', { class: 'hint', style: 'margin-bottom:12px;color:var(--danger)' },
-        'Achtung: Du nutzt die App gerade vom Home-Bildschirm. Der Kurzbefehl öffnet Safari, das einen eigenen Speicher hat. ' +
-        'Nutze das Tagebuch für NFC daher in Safari (Lesezeichen) oder öffne den Link dort.') : null,
-      // je Ort ein Link für Beginn und einer für Ende
-      ...Object.entries(WORK_PLACES).flatMap(([pk, pl]) => [['start', 'Beginn'], ['ende', 'Ende']].map(([a, label]) =>
-        h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(a, pk) }, `Link kopieren: ${pl} – ${label}`))));
+      dropdown('Links zum Kopieren',
+        ...Object.entries(WORK_PLACES).flatMap(([pk, pl]) => [['start', 'Beginn'], ['ende', 'Ende']].map(([a, label]) =>
+          h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(a, pk) }, `${pl} – ${label}`)))));
   }
 
-  /** Briefkasten (Firebase): Einrichtung, Kopiervorlagen für den Kurzbefehl, Abholen */
+  /** Schnell-Einträge per Kurzbefehl über den Firebase-Briefkasten: Einrichtung und Abholen */
   buildInboxCard() {
     const cfg = CloudInbox.read();
     const url = h('input', { type: 'text', placeholder: 'Datenbank-Adresse (https://…firebasedatabase.app)', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
@@ -2528,7 +2516,6 @@ class MoreView {
       catch (e) { prompt(`${label} zum Kopieren:`, text); }
     };
     const saved = () => CloudInbox.read();
-
     const save = h('button', { class: 'btn block', type: 'button', onclick: async () => {
       const c = { url: CloudInbox.cleanUrl(url.value), secret: secret.value.trim() };
       if (!c.url && !c.secret) { CloudInbox.clear(); msg.textContent = 'Briefkasten ausgeschaltet.'; return; }
@@ -2541,35 +2528,25 @@ class MoreView {
     const gen = h('button', { class: 'btn secondary block', type: 'button', onclick: () => { secret.value = CloudInbox.newSecret(); } }, 'Code erzeugen');
     const pull = h('button', { class: 'btn secondary block', type: 'button', onclick: async () => {
       if (!saved()) { msg.textContent = 'Bitte zuerst Adresse und Code speichern.'; return; }
-      msg.textContent = 'Hole Stempel …';
+      msg.textContent = 'Hole Einträge …';
       await this.app.syncInbox(true);
       msg.textContent = this.app.syncStatus;
     } }, 'Jetzt abholen');
     const need = fn => () => { const c = saved(); if (!c) { msg.textContent = 'Bitte zuerst Adresse und Code speichern.'; return; } fn(c); };
-
     return h('div', { class: 'card' },
-      h('h2', {}, 'NFC-Briefkasten (Firebase)'),
-      h('div', { class: 'hint', style: 'margin-bottom:12px' },
-        'Der Kurzbefehl legt nur Aktion und Uhrzeit in einem Firebase-Briefkasten ab, ohne Safari zu öffnen. Die App holt die Stempel beim Öffnen ab, trägt sie lokal ein ' +
-        'und löscht sie danach in der Cloud. Alles andere bleibt auf dem iPhone.'),
-      h('div', { class: 'stack' }, url, secret),
-      save, gen, pull, msg,
-      h('div', { class: 'hint', style: 'margin:4px 0 8px' }, 'Kopiervorlagen für den Kurzbefehl:'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: need(c => copy(CloudInbox.endpoint(c), 'Adresse')) }, 'Adresse (POST) kopieren'),
-      ...Object.entries(WORK_PLACES).flatMap(([pk, pl]) => [
-        h('div', { class: 'hint', style: 'margin:10px 0 6px;font-weight:700' }, `${pl}:`),
-        ...[['toggle', 'Beginn/Ende abwechselnd (ein Tag pro Ort)'], ['start', 'nur Beginn'], ['ende', 'nur Ende']].map(([a, label]) =>
-          h('button', { class: 'btn secondary block', type: 'button', onclick: need(() => copy(CloudInbox.body(a, pk), 'Text')) }, `Text kopieren: ${label}`)),
-      ]),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(CloudInbox.rules(), 'Regeln') }, 'Datenbank-Regeln kopieren'),
-      h('div', { class: 'hint', style: 'margin:12px 0 8px;font-weight:700' }, 'Schnell-Einträge per Kurzbefehl (z. B. vom Home-Bildschirm):'),
-      h('div', { class: 'hint', style: 'margin-bottom:10px' },
-        'Lege einen Kurzbefehl mit „Inhalte von URL abrufen“ an: Methode POST, dieselbe Adresse wie oben, Anfragetext „JSON“ mit diesen Feldern: ' +
-        'a = ereignis, notiz oder stimmung (Text) · t = dein Text, z. B. aus „Nach Eingabe fragen“ (Text, höchstens 500 Zeichen; bei ereignis/notiz) · ' +
-        'm = Zahl 1 bis 5 (bei stimmung) · ts = Wörterbuch mit dem Eintrag „.sv“ = timestamp (Text). ' +
-        'Beim Teilen-Menü des Kurzbefehls „Zum Home-Bildschirm“ wählen. Achtung: Ereignis- und Notiztexte liegen bis zur Abholung im Firebase-Briefkasten.'),
-      h('div', { class: 'hint' },
-        'Wer Adresse und Code kennt, kann Stempel einlegen und lesen. Halte den Code geheim. Übertragen werden nur Aktion und Uhrzeit, keine Tagebuchinhalte.'));
+      infoHead('Schnell-Einträge (Briefkasten)',
+        'Ein Kurzbefehl (z. B. auf dem Home-Bildschirm) legt Ereignis, Stimmung oder Notiz in einem Firebase-Briefkasten ab. Die App holt sie beim Öffnen ab, ' +
+        'trägt sie lokal ein und löscht sie danach in der Cloud. Ereignis- und Notiztexte liegen bis zur Abholung im Briefkasten. ' +
+        'Wer Adresse und Code kennt, kann Einträge einlegen und lesen – halte den Code geheim.'),
+      dropdown('Einrichtung', h('div', { class: 'stack' }, url, secret), save, gen),
+      pull, msg,
+      dropdown('Kopiervorlagen für den Kurzbefehl',
+        h('button', { class: 'btn secondary block', type: 'button', onclick: need(c => copy(CloudInbox.endpoint(c), 'Adresse')) }, 'Adresse (POST) kopieren'),
+        h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(CloudInbox.rules(), 'Regeln') }, 'Datenbank-Regeln kopieren'),
+        h('div', { class: 'hint', style: 'padding:4px 2px' },
+          'Kurzbefehl mit „Inhalte von URL abrufen“: Methode POST, Anfragetext JSON mit den Feldern ' +
+          'a = ereignis, notiz oder stimmung · t = Text (bei ereignis/notiz, höchstens 500 Zeichen) · m = Zahl 1 bis 5 (bei stimmung) · ' +
+          'ts = Wörterbuch mit „.sv“ = timestamp.')));
   }
 
   /** Backup einspielen (verschlüsselt oder altes unverschlüsseltes). Gibt eine Statusmeldung zurück. */
@@ -2599,6 +2576,77 @@ class MoreView {
   }
 }
 
+/* ---------- 7b. Biometric (Face ID zum Entsperren) ---------- */
+
+const BIO_KEY = 'tagebuch.bio';
+
+/**
+ * Face ID über WebAuthn (Passkey der Plattform) mit der PRF-Erweiterung:
+ * Nach erfolgreicher Face ID liefert das Gerät einen geheimen Schlüssel, mit dem das Passwort
+ * verschlüsselt abgelegt wird. Ohne Face ID ist das gespeicherte Passwort nicht lesbar.
+ * Hinweis: Das Passwort bleibt der Hauptschlüssel; Face ID ist nur eine Abkürzung.
+ */
+class Biometric {
+  static supported() { return !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext); }
+  static read() { try { return JSON.parse(localStorage.getItem(BIO_KEY) || 'null'); } catch (e) { return null; } }
+  static enabled() { const c = Biometric.read(); return !!(c && c.id && c.salt && c.iv && c.ct); }
+  static disable() { localStorage.removeItem(BIO_KEY); }
+  static rand(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+
+  /** Geheimen PRF-Schlüssel per Face ID holen */
+  static async _prf(id, salt) {
+    const a = await navigator.credentials.get({ publicKey: {
+      challenge: Biometric.rand(32), rpId: location.hostname, userVerification: 'required',
+      allowCredentials: [{ type: 'public-key', id }],
+      extensions: { prf: { eval: { first: salt } } },
+    } });
+    const r = a.getClientExtensionResults();
+    const out = r && r.prf && r.prf.results && r.prf.results.first;
+    if (!out) throw new Error('PRF');
+    return out;
+  }
+  static _key(raw, usage) { return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [usage]); }
+
+  /** Face ID einrichten: legt einen Passkey an und speichert das Passwort damit verschlüsselt */
+  static async enable(password) {
+    const salt = Biometric.rand(32);
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: Biometric.rand(32),
+      rp: { name: 'Tagebuch', id: location.hostname },
+      user: { id: Biometric.rand(16), name: 'tagebuch', displayName: 'Tagebuch' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+      extensions: { prf: { eval: { first: salt } } },
+    } });
+    const ext = cred.getClientExtensionResults();
+    let out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
+    if (!out) {
+      if (!(ext && ext.prf && ext.prf.enabled)) throw new Error('PRF');
+      out = await Biometric._prf(cred.rawId, salt);   // manche Geräte liefern den Schlüssel erst beim Anmelden
+    }
+    const iv = Biometric.rand(12);
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await Biometric._key(out, 'encrypt'), new TextEncoder().encode(password));
+    localStorage.setItem(BIO_KEY, JSON.stringify({
+      id: b64enc(new Uint8Array(cred.rawId)), salt: b64enc(salt), iv: b64enc(iv), ct: b64enc(new Uint8Array(ct)),
+    }));
+  }
+
+  /** Face ID abfragen und das gespeicherte Passwort zurückgeben */
+  static async unlockPassword() {
+    const c = Biometric.read();
+    const out = await Biometric._prf(b64dec(c.id), b64dec(c.salt));
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64dec(c.iv) }, await Biometric._key(out, 'decrypt'), b64dec(c.ct));
+    return new TextDecoder().decode(pt);
+  }
+
+  /** Verständliche Fehlermeldung */
+  static errorText(e) {
+    if (e && e.name === 'NotAllowedError') return 'Face ID wurde abgebrochen oder nicht erlaubt.';
+    if (e && e.message === 'PRF') return 'Dieses Gerät bzw. dieser Browser unterstützt Face ID zum Entsperren hier leider nicht. Das Passwort funktioniert weiter.';
+    return 'Face ID hat nicht geklappt. Das Passwort funktioniert weiter.';
+  }
+}
+
 /* ---------- 8. LockScreen (Einrichten / Entsperren) ---------- */
 
 class LockScreen {
@@ -2617,6 +2665,20 @@ class LockScreen {
     const err = h('div', { class: 'err', role: 'alert' });
     const btn = h('button', { class: 'btn block', type: 'submit' }, setup ? 'Passwort festlegen' : 'Entsperren');
     const label = btn.textContent;
+
+    // Face ID (nur beim Entsperren und wenn eingerichtet)
+    const bio = !setup && Biometric.supported() && Biometric.enabled()
+      ? h('button', { class: 'btn block', type: 'button', onclick: async () => {
+          err.textContent = '';
+          try {
+            const password = await Biometric.unlockPassword();
+            let json;
+            try { json = await this.app.vault.unlock(password); }
+            catch (ex) { Biometric.disable(); throw new Error('Das gespeicherte Passwort passt nicht mehr. Bitte mit dem Passwort entsperren und Face ID neu einrichten.'); }
+            await this.app.startSession(JSON.parse(json));
+          } catch (ex) { err.textContent = ex.message && ex.message.length > 12 && ex.message !== 'PRF' ? ex.message : Biometric.errorText(ex); }
+        } }, 'Mit Face ID entsperren')
+      : null;
 
     const submit = async e => {
       e.preventDefault();
@@ -2652,7 +2714,7 @@ class LockScreen {
       h('p', {}, setup
         ? 'Lege ein Passwort fest. Es schützt deine vergangenen Einträge (verschlüsselt auf diesem Gerät). Der heutige Tag bleibt ohne Passwort zugänglich.' + (legacy ? ' Vorhandene Einträge werden übernommen.' : '')
         : 'Gib dein Passwort ein, um vergangene Einträge zu sehen.'),
-      pw, pw2, err, btn,
+      bio, pw, pw2, err, btn,
       cancelable ? h('button', { class: 'btn secondary block', type: 'button', onclick: () => this.app.cancelUnlock() }, 'Abbrechen') : null));
     this.el.hidden = false;
     document.body.classList.add('locked');
@@ -2729,6 +2791,7 @@ class App {
     }
     // Ungeschützten Bereich laden; NFC-/Kurzbefehl-Aufruf wird sofort ohne Passwort gespeichert
     this.store.loadLive();
+    try { localStorage.removeItem(CATALOG_KEY); } catch (e) { /* egal */ }
     const messages = [...this.applyOldQueue(), ...this.applyWorkIntent()];
     if (this.vault.exists()) { this.render(); this.recordEnv(); this.syncInbox(); }
     else this.lockScreen.show('setup');           // erstes Passwort festlegen
