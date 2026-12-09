@@ -1536,6 +1536,9 @@ class CloudInbox {
       },
     }, null, 2);
   }
+  /** Text für den Kurzbefehl (Anfragetext); die Server-Uhrzeit trägt Firebase selbst ein */
+  static body(action, place) { return `{"a":"${action}",${WORK_PLACES[place] ? `"o":"${place}",` : ''}"ts":{".sv":"timestamp"}}`; }
+
   /** Alle Einträge holen: [{ id, a, ts, ok }] nach Zeit sortiert; wirft bei Netz-/Zugriffsfehlern */
   static async fetchAll(cfg) {
     const res = await fetch(CloudInbox.endpoint(cfg), { cache: 'no-store' });
@@ -2534,17 +2537,20 @@ class MoreView {
     } }, 'Jetzt abholen');
     const need = fn => () => { const c = saved(); if (!c) { msg.textContent = 'Bitte zuerst Adresse und Code speichern.'; return; } fn(c); };
     return h('div', { class: 'card' },
-      infoHead('Schnell-Einträge (Briefkasten)',
-        'Ein Kurzbefehl (z. B. auf dem Home-Bildschirm) legt Ereignis, Stimmung oder Notiz in einem Firebase-Briefkasten ab. Die App holt sie beim Öffnen ab, ' +
+      infoHead('Briefkasten (Kurzbefehle ohne Safari)',
+        'Ein Kurzbefehl legt Arbeitszeit-Stempel, Ereignisse, Stimmung oder Notizen in einem Firebase-Briefkasten ab, ohne Safari zu öffnen. Die App holt sie beim Öffnen ab, ' +
         'trägt sie lokal ein und löscht sie danach in der Cloud. Ereignis- und Notiztexte liegen bis zur Abholung im Briefkasten. ' +
         'Wer Adresse und Code kennt, kann Einträge einlegen und lesen – halte den Code geheim.'),
       dropdown('Einrichtung', h('div', { class: 'stack' }, url, secret), save, gen),
       pull, msg,
       dropdown('Kopiervorlagen für den Kurzbefehl',
         h('button', { class: 'btn secondary block', type: 'button', onclick: need(c => copy(CloudInbox.endpoint(c), 'Adresse')) }, 'Adresse (POST) kopieren'),
+        ...Object.entries(WORK_PLACES).flatMap(([pk, pl]) => [['start', 'Beginn'], ['ende', 'Ende']].map(([a, label]) =>
+          h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(CloudInbox.body(a, pk), 'Text') }, `Text kopieren: ${pl} – ${label}`))),
         h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(CloudInbox.rules(), 'Regeln') }, 'Datenbank-Regeln kopieren'),
         h('div', { class: 'hint', style: 'padding:4px 2px' },
-          'Kurzbefehl mit „Inhalte von URL abrufen“: Methode POST, Anfragetext JSON mit den Feldern ' +
+          'Arbeitszeit: Kurzbefehl mit „Inhalte von URL abrufen“, Methode POST, Adresse oben, Anfragetext = der kopierte Text (als Datei). ' +
+          'Schnell-Einträge: Anfragetext JSON mit den Feldern ' +
           'a = ereignis, notiz oder stimmung · t = Text (bei ereignis/notiz, höchstens 500 Zeichen) · m = Zahl 1 bis 5 (bei stimmung) · ' +
           'ts = Wörterbuch mit „.sv“ = timestamp.')));
   }
