@@ -345,6 +345,9 @@ textarea { min-height: 150px; resize: vertical; }
 .lock-card p { color: var(--muted); margin: 0 0 22px; font-size: 15px; }
 .lock-card input { margin-bottom: 10px; text-align: center; background: var(--surface-solid); }
 .err { color: var(--danger); font-size: 14px; font-weight: 600; min-height: 22px; margin-bottom: 8px; }
+.modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .45); }
+.modalcard { width: 100%; max-width: 360px; margin: 0; }
+
 /* Info-Symbol (i) und Aufklapp-Menüs */
 .infohead { margin-bottom: 12px; }
 .infohead .cardhead { margin-bottom: 0; }
@@ -460,6 +463,8 @@ const CATALOG_KEY = 'tagebuch.catalog';   // früher: Ereignisnamen im Klartext;
 const WORK_LAST_KEY = 'tagebuch.workLast';
 /** Gleiche Aktion innerhalb dieser Zeit gilt als doppelte Auslösung (NFC liest manchmal zweimal) */
 const WORK_DEBOUNCE_MS = 30 * 1000;
+/** Arbeitsenden ohne Beginn, die noch auf die Angabe der Startzeit warten (nur Uhrzeit + Ort) */
+const PENDING_ENDS_KEY = 'tagebuch.pendingEnds';
 /** Ein Beginn ohne Ende gilt nach so vielen Stunden als vergessen (Nachtschichten bleiben möglich) */
 const WORK_MAX_OPEN_HOURS = 16;
 
@@ -1419,13 +1424,20 @@ class WorkService {
   /** Ende erfassen (schließt den laufenden Block, auch über Mitternacht) */
   end(stamp) {
     const open = this.findOpen();
-    if (!open) return { ok: false, message: 'Arbeitsende nicht gespeichert: Es läuft kein Zeitblock.' };
+    // noStart: es gibt keinen brauchbaren Beginn, die App fragt dann nachträglich danach
+    if (!open) return { ok: false, noStart: true, message: 'Kein Beginn vorhanden.' };
     if (!WorkService.isRunning(open.s, stamp)) {
-      return { ok: false, message: `Arbeitsende nicht gespeichert: Der Beginn (${DateUtil.short(open.key)} ${WorkTime.timeOf(open.s.s)}) ist zu lange her. Bitte das Ende dort manuell eintragen.` };
+      return { ok: false, noStart: true, message: `Arbeitsende nicht gespeichert: Der Beginn (${DateUtil.short(open.key)} ${WorkTime.timeOf(open.s.s)}) ist zu lange her. Bitte das Ende dort manuell eintragen.` };
     }
     if (stamp < open.s.s) return { ok: false, message: 'Arbeitsende nicht gespeichert: Es liegt vor dem Beginn.' };
     this._write(open.key, w => { w.sessions[open.index].e = stamp; });
     return { ok: true, message: `Arbeitsende ${WorkTime.timeOf(stamp)} gespeichert · ${WorkTime.fmtDur(WorkTime.minutes(open.s.s, stamp))} h${open.s.o ? ` (${WORK_PLACES[open.s.o]})` : ''}` };
+  }
+
+  /** Fertigen Zeitblock speichern (z. B. Ende per Stempel, Beginn nachträglich angegeben); liegt unter dem Tag des Beginns */
+  addFinished(startStamp, endStamp, place) {
+    this._write(WorkTime.dayOf(startStamp), w => w.sessions.push(
+      WORK_PLACES[place] ? { s: startStamp, e: endStamp, o: place } : { s: startStamp, e: endStamp }));
   }
 
   /** Umschalten: läuft ein Block, wird er beendet, sonst beginnt ein neuer */
@@ -2794,6 +2806,7 @@ class App {
     if (this.vault.exists()) { this.render(); this.recordEnv(); this.syncInbox(); }
     else this.lockScreen.show('setup');           // erstes Passwort festlegen
     this.toast(messages.join('\n'), 7000);
+    if (this.vault.exists()) this.resolvePendingEnds();
 
     // Automatisch sperren, wenn die App länger im Hintergrund war; beim Verlassen speichern
     document.addEventListener('visibilitychange', () => {
@@ -2884,7 +2897,7 @@ class App {
       const nowMs = Date.now();
       if (last && last.a === action && last.o === place && nowMs - last.ms < WORK_DEBOUNCE_MS) return [];
       localStorage.setItem(WORK_LAST_KEY, JSON.stringify({ a: action, o: place, ms: nowMs }));
-      return [this.work.apply(action, WorkTime.stamp(), place).message];
+      return [this.applyStamp(action, WorkTime.stamp(), place)];
     } catch (e) { return []; }
   }
 
@@ -2906,7 +2919,7 @@ class App {
         if (ENTRY_ACTIONS.includes(it.a)) { messages.push(this.applyEntryItem(it)); continue; }
         // gleiche Aktion kurz hintereinander = doppeltes Auslesen des NFC-Tags
         const dup = last && last.a === it.a && last.o === it.o && it.ts - last.ts < WORK_DEBOUNCE_MS;
-        if (!dup) messages.push(this.work.apply(it.a, WorkTime.stamp(new Date(it.ts)), it.o).message);
+        if (!dup) messages.push(this.applyStamp(it.a, WorkTime.stamp(new Date(it.ts)), it.o));
         last = it;
       }
       if (fresh.length) {
@@ -2925,6 +2938,7 @@ class App {
       this.syncStatus = `Briefkasten nicht erreichbar: ${e && e.message ? e.message : 'kein Internet?'}`;
     }
     this._syncBusy = false;
+    this.resolvePendingEnds();   // Enden ohne Beginn: nachträglich nach dem Beginn fragen
   }
 
   /** Schnell-Eintrag aus dem Briefkasten in den Tag übernehmen (Tag = Tag der Server-Uhrzeit); gibt eine Meldung zurück */
@@ -2944,6 +2958,63 @@ class App {
     return 'Notiz ergänzt';
   }
 
+  /**
+   * Stempel (Beginn/Ende) ausführen und die Meldung zurückgeben.
+   * Ein Ende ohne Beginn geht nicht verloren: Es wird vorgemerkt, und die App fragt nachträglich nach dem Beginn.
+   */
+  applyStamp(action, stamp, place) {
+    const r = this.work.apply(action, stamp, place);
+    if (!r.noStart) return r.message;
+    const list = this.readPendingEnds();
+    if (!list.some(x => x.e === stamp)) list.push(WORK_PLACES[place] ? { e: stamp, o: place } : { e: stamp });
+    localStorage.setItem(PENDING_ENDS_KEY, JSON.stringify(list));
+    return `Arbeitsende ${WorkTime.timeOf(stamp)} notiert – bitte den Beginn angeben.`;
+  }
+  readPendingEnds() {
+    try {
+      const l = JSON.parse(localStorage.getItem(PENDING_ENDS_KEY) || '[]');
+      return Array.isArray(l) ? l.filter(x => x && WorkTime.valid(x.e)) : [];
+    } catch (e) { return []; }
+  }
+
+  /** Alle vorgemerkten Enden nacheinander abfragen und mit dem angegebenen Beginn speichern */
+  async resolvePendingEnds() {
+    if (this._askBusy) return;
+    this._askBusy = true;
+    try {
+      for (const item of this.readPendingEnds()) {
+        const time = await this.askStartTime(item.e, item.o);
+        if (!time) break;                                  // "Später fragen": beim nächsten Öffnen erneut
+        // Beginn am Tag des Endes; liegt er nicht davor, war es am Vortag (Nachtschicht)
+        const day = WorkTime.dayOf(item.e);
+        let start = `${day}T${time}`;
+        if (start >= item.e) start = `${DateUtil.addDays(day, -1)}T${time}`;
+        this.work.addFinished(start, item.e, item.o);
+        localStorage.setItem(PENDING_ENDS_KEY, JSON.stringify(this.readPendingEnds().filter(x => x.e !== item.e)));
+        await this.store.flush();
+        this.toast(`Zeitblock ${WorkTime.timeOf(start)}–${WorkTime.timeOf(item.e)} gespeichert`);
+        if (this.tab === 'day') this.render();
+      }
+    } finally { this._askBusy = false; }
+  }
+
+  /** Abfrage "Wann hast du angefangen?" (liefert "HH:MM" oder null bei "Später") */
+  askStartTime(endStamp, place) {
+    return new Promise(resolve => {
+      const input = h('input', { type: 'time', value: this.work.defaultTimes().start, 'aria-label': 'Arbeitsbeginn' });
+      const done = value => { overlay.remove(); resolve(value); };
+      const overlay = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
+        h('div', { class: 'card modalcard' },
+          h('h2', {}, 'Beginn fehlt'),
+          h('div', { style: 'margin-bottom:12px' },
+            `Für das Arbeitsende um ${WorkTime.timeOf(endStamp)} Uhr (${DateUtil.short(WorkTime.dayOf(endStamp))}${place ? `, ${WORK_PLACES[place]}` : ''}) gibt es keinen Beginn. Wann hast du angefangen?`),
+          input,
+          h('button', { class: 'btn block', type: 'button', style: 'margin-top:12px', onclick: () => { if (input.value) done(input.value); } }, 'Speichern'),
+          h('button', { class: 'btn secondary block', type: 'button', onclick: () => done(null) }, 'Später fragen')));
+      document.body.append(overlay);
+    });
+  }
+
   /** Vorgemerkte Aktionen der Vorversion (Warteschlange) einmalig übernehmen */
   applyOldQueue() {
     try {
@@ -2952,7 +3023,7 @@ class App {
       return (Array.isArray(list) ? list : [])
         .filter(i => i && WORK_ACTIONS.includes(i.a) && WorkTime.valid(i.t))
         .sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0))
-        .map(i => this.work.apply(i.a, i.t).message);
+        .map(i => this.applyStamp(i.a, i.t));
     } catch (e) { return []; }
   }
 
