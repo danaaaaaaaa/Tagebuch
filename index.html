@@ -2510,11 +2510,9 @@ class MoreView {
       standalone ? h('div', { class: 'hint', style: 'margin-bottom:12px;color:var(--danger)' },
         'Achtung: Du nutzt die App gerade vom Home-Bildschirm. Der Kurzbefehl öffnet Safari, das einen eigenen Speicher hat. ' +
         'Nutze das Tagebuch für NFC daher in Safari (Lesezeichen) oder öffne den Link dort.') : null,
-      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle') }, 'Link kopieren: Beginn/Ende abwechselnd'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('start') }, 'Link kopieren: nur Beginn'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('ende') }, 'Link kopieren: nur Ende'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle', 'buero') }, 'Link kopieren: Büro abwechselnd'),
-      h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy('toggle', 'ho') }, 'Link kopieren: Homeoffice abwechselnd'));
+      // je Ort ein Link für Beginn und einer für Ende
+      ...Object.entries(WORK_PLACES).flatMap(([pk, pl]) => [['start', 'Beginn'], ['ende', 'Ende']].map(([a, label]) =>
+        h('button', { class: 'btn secondary block', type: 'button', onclick: () => copy(a, pk) }, `Link kopieren: ${pl} – ${label}`))));
   }
 
   /** Briefkasten (Firebase): Einrichtung, Kopiervorlagen für den Kurzbefehl, Abholen */
