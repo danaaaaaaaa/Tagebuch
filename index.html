@@ -313,6 +313,25 @@ textarea { min-height: 150px; resize: vertical; }
 .pauserow input { width: 96px; text-align: center; }
 .wwrap { margin-bottom: 12px; }
 .wwrap .wrow { margin-bottom: 6px; }
+.impwrap { position: fixed; inset: 0; z-index: 95; background: var(--bg); display: flex; flex-direction: column; }
+.imphead { flex: none; padding: 16px 16px 8px; padding-top: calc(16px + env(safe-area-inset-top)); }
+.imphead h1 { margin: 0 0 6px; }
+.impbody { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 16px 16px; }
+.impfoot { flex: none; display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+.impfilter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+.impfilter input, .impinc input { width: auto; margin: 0; }
+.improw { background: var(--surface-solid); border: 1px solid var(--line); border-radius: 16px; padding: 12px; margin-bottom: 10px; }
+.improw.err { border-color: var(--danger); }
+.improw.off { opacity: .55; }
+.imptop { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.imptop .hint { flex: 1; margin: 0; }
+.impinc { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.impgrid { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.impgrid input { padding: 10px 6px; min-width: 0; text-align: center; }
+.imprest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.issue { font-size: 13px; margin-top: 6px; color: var(--muted); }
+.issue.error { color: var(--danger); font-weight: 600; }
+.issue.warn { color: #b7791f; }
 .placesel { width: auto; padding: 7px 12px; font-size: 14px; border-radius: 12px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .bar .lbl.short { width: 28px; }
@@ -1440,6 +1459,34 @@ class WorkService {
       WORK_PLACES[place] ? { s: startStamp, e: endStamp, o: place } : { s: startStamp, e: endStamp }));
   }
 
+  /**
+   * Geprüfte Import-Zeilen speichern (je Zeile: stamps {s,e}, place, pause, conflicts, resolution).
+   * Jeder Block landet unter dem Tag seines Beginns; "ersetzen" entfernt zuvor die überschnittenen Blöcke.
+   */
+  importBlocks(rows) {
+    const remove = new Map();                                // Tag -> Set("s|e") der zu ersetzenden Blöcke
+    let replaced = 0;
+    for (const r of rows) {
+      if (r.resolution !== 'replace') continue;
+      for (const c of r.conflicts) {
+        if (!remove.has(c.key)) remove.set(c.key, new Set());
+        const id = `${c.s}|${c.e}`;
+        if (!remove.get(c.key).has(id)) { remove.get(c.key).add(id); replaced++; }
+      }
+    }
+    for (const [key, ids] of remove) this._write(key, w => { w.sessions = w.sessions.filter(s => !ids.has(`${s.s}|${s.e}`)); });
+    const days = new Set();
+    for (const r of rows) {
+      days.add(r.day);
+      this._write(r.day, w => {
+        w.sessions.push(WORK_PLACES[r.place] ? { s: r.stamps.s, e: r.stamps.e, o: r.place } : { s: r.stamps.s, e: r.stamps.e });
+        // Pause nur übernehmen, wenn für den Tag noch keine hinterlegt ist
+        if (!w.pause && r.pause > 0 && r.pause <= 600) w.pause = r.pause;
+      });
+    }
+    return { blocks: rows.length, days: days.size, replaced };
+  }
+
   /** Umschalten: läuft ein Block, wird er beendet, sonst beginnt ein neuer */
   toggle(stamp, place) {
     const open = this.findOpen();
@@ -1586,6 +1633,703 @@ class CloudInbox {
   }
 }
 
+/* ---------- 5b. Arbeitszeit-Import (Excel / CSV) ---------- */
+
+/** Minimaler ZIP-Leser (genug für .xlsx): Dateien aus dem Zentralverzeichnis lesen und entpacken */
+class ZipReader {
+  constructor(buffer) {
+    this.bytes = new Uint8Array(buffer);
+    this.view = new DataView(buffer);
+    this.entries = new Map();
+    this.readDirectory();
+  }
+  readDirectory() {
+    const v = this.view;
+    let eocd = -1;
+    for (let i = this.bytes.length - 22; i >= Math.max(0, this.bytes.length - 65557); i--) {
+      if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('Keine gültige ZIP-/Excel-Datei.');
+    const count = v.getUint16(eocd + 10, true);
+    let p = v.getUint32(eocd + 16, true);
+    const dec = new TextDecoder();
+    for (let n = 0; n < count; n++) {
+      if (v.getUint32(p, true) !== 0x02014b50) break;
+      const method = v.getUint16(p + 10, true);
+      const size = v.getUint32(p + 20, true);
+      const nameLen = v.getUint16(p + 28, true);
+      const extraLen = v.getUint16(p + 30, true);
+      const commentLen = v.getUint16(p + 32, true);
+      const offset = v.getUint32(p + 42, true);
+      const name = dec.decode(this.bytes.subarray(p + 46, p + 46 + nameLen));
+      this.entries.set(name, { method, size, offset });
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+  }
+  has(name) { return this.entries.has(name); }
+  names() { return [...this.entries.keys()]; }
+  /** Datei als Text lesen (null, wenn nicht vorhanden) */
+  async text(name) {
+    const e = this.entries.get(name);
+    if (!e) return null;
+    const v = this.view;
+    const start = e.offset + 30 + v.getUint16(e.offset + 26, true) + v.getUint16(e.offset + 28, true);
+    const raw = this.bytes.subarray(start, start + e.size);
+    if (e.method === 0) return new TextDecoder().decode(raw);
+    if (e.method !== 8) throw new Error('Nicht unterstützte ZIP-Komprimierung.');
+    if (typeof DecompressionStream === 'undefined') throw new Error('Dieser Browser kann Excel-Dateien nicht entpacken. Bitte als CSV exportieren.');
+    const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+  }
+}
+
+/**
+ * Liest Tabellen aus .xlsx und .csv und liefert einheitlich Blätter: [{ name, rows: [{ no, cells }] }].
+ * Eine Zelle ist Text, Zahl oder { d: 'JJJJ-MM-TT'|null, t: 'HH:MM'|null } (Datum/Uhrzeit-Zelle).
+ */
+class SheetReader {
+  /** Datei einlesen; wirft Error mit verständlichem Text, wenn das Format nicht lesbar ist */
+  static async fromFile(file) {
+    const name = (file.name || '').toLowerCase();
+    const buf = await file.arrayBuffer();
+    const head = new Uint8Array(buf.slice(0, 4));
+    const isZip = head[0] === 0x50 && head[1] === 0x4b;
+    if (name.endsWith('.numbers') || (isZip && name.endsWith('.numbers'))) throw new Error(SheetReader.NUMBERS_HINT);
+    if (head[0] === 0xd0 && head[1] === 0xcf) throw new Error('Das alte Excel-Format (.xls) wird nicht unterstützt. Bitte als .xlsx oder CSV speichern.');
+    if (isZip) {
+      const zip = new ZipReader(buf);
+      if (zip.names().some(n => n.startsWith('Index/') || n.startsWith('Data/')) && !zip.has('xl/workbook.xml')) throw new Error(SheetReader.NUMBERS_HINT);
+      if (!zip.has('xl/workbook.xml')) throw new Error('Das ist keine Excel-Arbeitsmappe (.xlsx).');
+      return SheetReader.xlsx(zip);
+    }
+    return [{ name: file.name, rows: SheetReader.csv(SheetReader.decode(buf)) }];
+  }
+
+  /** Numbers-Dateien sind ein Apple-eigenes Format, das hier nicht gelesen werden kann */
+  static get NUMBERS_HINT() {
+    return 'Apple-Numbers-Dateien (.numbers) können nicht direkt gelesen werden. In Numbers: Datei → Exportieren → Excel (oder CSV) wählen und diese Datei hier hochladen.';
+  }
+
+  /** Bytes als Text: UTF-8, sonst Windows-1252 (typisch für ältere Excel-CSV) */
+  static decode(buf) {
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch (e) { text = new TextDecoder('windows-1252').decode(buf); }
+    return text.replace(/^﻿/, '');
+  }
+
+  /** CSV/Text mit automatisch erkanntem Trennzeichen (; , Tab) */
+  static csv(text) {
+    const first = text.split(/\r?\n/).slice(0, 10).join('\n');
+    const count = c => (first.match(new RegExp(c === '\t' ? '\t' : '\\' + c, 'g')) || []).length;
+    const delim = [';', '\t', ','].map(c => [c, count(c)]).sort((a, b) => b[1] - a[1])[0][0];
+    const rows = [];
+    let row = [], cell = '', quoted = false, no = 1, startNo = 1;
+    const endCell = () => { row.push(cell); cell = ''; };
+    const endRow = () => { endCell(); rows.push({ no: startNo, cells: row }); row = []; no++; startNo = no; };
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+        else { if (c === '\n') no++; cell += c; }
+      } else if (c === '"') quoted = true;
+      else if (c === delim) endCell();
+      else if (c === '\n') endRow();
+      else if (c !== '\r') cell += c;
+    }
+    if (cell !== '' || row.length) endRow();
+    return rows;
+  }
+
+  /** Excel-Arbeitsmappe: alle Blätter lesen */
+  static async xlsx(zip) {
+    const parse = txt => new DOMParser().parseFromString(txt, 'application/xml');
+    const all = (node, tag) => [...node.getElementsByTagNameNS('*', tag)];
+    // gemeinsame Texte
+    const shared = [];
+    const sst = await zip.text('xl/sharedStrings.xml');
+    if (sst) for (const si of all(parse(sst), 'si')) {
+      shared.push(all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
+    }
+    // Zellformate -> Art (Datum / Uhrzeit / beides)
+    const kinds = [];
+    const sty = await zip.text('xl/styles.xml');
+    if (sty) {
+      const doc = parse(sty);
+      const codes = {};
+      for (const f of all(doc, 'numFmt')) codes[f.getAttribute('numFmtId')] = f.getAttribute('formatCode');
+      const xfs = all(doc, 'cellXfs')[0];
+      if (xfs) for (const xf of all(xfs, 'xf')) kinds.push(SheetReader.formatKind(Number(xf.getAttribute('numFmtId')), codes));
+    }
+    // Blätter in Arbeitsmappen-Reihenfolge
+    const wb = parse(await zip.text('xl/workbook.xml'));
+    const relsTxt = await zip.text('xl/_rels/workbook.xml.rels');
+    const targets = {};
+    if (relsTxt) for (const r of all(parse(relsTxt), 'Relationship')) targets[r.getAttribute('Id')] = r.getAttribute('Target');
+    const sheets = [];
+    for (const s of all(wb, 'sheet')) {
+      const rid = s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || s.getAttribute('r:id');
+      let t = targets[rid];
+      if (!t) continue;
+      t = t.replace(/^\//, '');
+      sheets.push({ name: s.getAttribute('name'), path: t.startsWith('xl/') ? t : `xl/${t}` });
+    }
+    if (!sheets.length) zip.names().filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).forEach(n => sheets.push({ name: n, path: n }));
+    const out = [];
+    for (const sh of sheets) {
+      const txt = await zip.text(sh.path);
+      if (!txt) continue;
+      const rows = [];
+      let auto = 0;
+      for (const r of all(parse(txt), 'row')) {
+        auto++;
+        const no = Number(r.getAttribute('r')) || auto;
+        const cells = [];
+        let ci = 0;
+        for (const c of all(r, 'c')) {
+          const ref = c.getAttribute('r');
+          if (ref) ci = SheetReader.colIndex(ref); 
+          cells[ci] = SheetReader.cellValue(c, shared, kinds, all);
+          ci++;
+        }
+        rows.push({ no, cells: Array.from(cells, v => (v === undefined ? '' : v)) });
+      }
+      out.push({ name: sh.name, rows });
+    }
+    return out;
+  }
+
+  /** "AB12" -> Spaltenindex (0-basiert) */
+  static colIndex(ref) {
+    let n = 0;
+    for (const ch of ref.replace(/[^A-Za-z]/g, '').toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64;
+    return n - 1;
+  }
+
+  /** Zahlenformat -> 'date' | 'time' | 'datetime' | null */
+  static formatKind(id, codes) {
+    if (id === 14 || (id >= 15 && id <= 17)) return 'date';
+    if (id >= 18 && id <= 21) return 'time';
+    if (id === 22) return 'datetime';
+    if (id >= 45 && id <= 47) return 'time';
+    const code = codes[id];
+    if (!code || id === 0) return null;
+    const c = code.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(/\[(?!(h+|m+|s+)\])[^\]]*\]/gi, '').replace(/AM\/PM|A\/P/gi, 'h');
+    const date = /[dy]/i.test(c), time = /[hs]/i.test(c);
+    return date && time ? 'datetime' : date ? 'date' : time ? 'time' : null;
+  }
+
+  /** Eine <c>-Zelle in Text, Zahl oder { d, t } umwandeln */
+  static cellValue(c, shared, kinds, all) {
+    const t = c.getAttribute('t');
+    const vEl = all(c, 'v')[0];
+    const v = vEl ? vEl.textContent : '';
+    if (t === 'inlineStr') return all(c, 't').map(x => x.textContent).join('');
+    if (t === 's') return shared[Number(v)] ?? '';
+    if (t === 'str' || t === 'e') return v;
+    if (t === 'b') return v === '1' ? 'wahr' : 'falsch';
+    if (v === '') return '';
+    const n = Number(v);
+    if (!isFinite(n)) return v;
+    const kind = kinds[Number(c.getAttribute('s') || 0)];
+    return kind ? SheetReader.serial(n, kind) : n;
+  }
+
+  /** Excel-Seriennummer (Tage seit 30.12.1899, Nachkommastellen = Tageszeit) -> { d, t } */
+  static serial(n, kind) {
+    let days = Math.floor(n);
+    let mins = Math.round((n - days) * 1440);
+    if (mins >= 1440) { mins -= 1440; days++; }
+    const d = new Date(Date.UTC(1899, 11, 30) + days * 86400000).toISOString().slice(0, 10);
+    const t = `${DateUtil.pad(Math.floor(mins / 60))}:${DateUtil.pad(mins % 60)}`;
+    return { d: kind === 'time' ? null : d, t: kind === 'date' && mins === 0 ? null : t };
+  }
+}
+
+/**
+ * Erkennt in einer Tabelle Spalten (Datum, Beginn, Ende, Ort, Pause, Zeitstempel, Aktion) und
+ * macht daraus Zeitblöcke. Unleserliches bleibt leer und wird später zur Korrektur angezeigt.
+ */
+class WorkTableParser {
+  static fold(s) {
+    return String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss')
+      .replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  /** Spaltenüberschriften (gefaltet) je Feld; Wörter bis 3 Zeichen zählen nur als ganze Überschrift */
+  static get HEADERS() {
+    return {
+      ranges: ['zeiten', 'arbeitszeiten', 'zeitraum', 'zeitraeume', 'uhrzeiten', 'intervalle'],
+      stamp: ['zeitstempel', 'timestamp', 'zeitpunkt', 'datetime', 'datum uhrzeit', 'datum und uhrzeit'],
+      action: ['aktion', 'art', 'typ', 'status', 'buchung', 'ereignis', 'action'],
+      pause: ['pause', 'pausen', 'break'],
+      place: ['ort', 'arbeitsort', 'standort', 'location', 'place', 'wo'],
+      start: ['beginn', 'start', 'von', 'kommen', 'arbeitsbeginn', 'anfang', 'begin', 'einstempeln', 'startzeit', 'beginnzeit', 'from', 'in'],
+      end: ['ende', 'end', 'bis', 'gehen', 'arbeitsende', 'ausstempeln', 'feierabend', 'endzeit', 'to', 'out'],
+      date: ['datum', 'tag', 'date', 'day', 'arbeitstag'],
+      time: ['uhrzeit', 'zeit', 'time'],
+    };
+  }
+
+  /** Feld zu einer Überschrift (oder null) */
+  static fieldOf(text) {
+    const f = WorkTableParser.fold(text);
+    if (!f) return null;
+    const words = f.split(' ').filter(w => w.length >= 4);
+    for (const [field, list] of Object.entries(WorkTableParser.HEADERS)) {
+      if (list.includes(f) || words.some(w => list.includes(w))) return field;
+    }
+    return null;
+  }
+
+  /**
+   * Passende Kopfzeile in den ersten Zeilen suchen.
+   * Ergebnis: { headerIndex, cols: {feld: spalte}, mode } oder null
+   */
+  static findHeader(rows) {
+    let best = null;
+    for (let i = 0; i < Math.min(rows.length, 15); i++) {
+      const cols = {};
+      rows[i].cells.forEach((c, ci) => {
+        if (typeof c !== 'string') return;
+        const f = WorkTableParser.fieldOf(c);
+        if (f && !(f in cols)) cols[f] = ci;
+      });
+      const mode = WorkTableParser.modeOf(cols);
+      const score = Object.keys(cols).length;
+      if (mode && (!best || score > best.score)) best = { headerIndex: i, cols, mode, score };
+    }
+    return best;
+  }
+
+  /** Auswertungsart anhand der gefundenen Spalten */
+  static modeOf(cols) {
+    if (cols.ranges !== undefined && (cols.date !== undefined || cols.stamp !== undefined)) return 'ranges';
+    if (cols.start !== undefined && cols.end !== undefined) return 'interval';
+    if ((cols.stamp !== undefined || (cols.date !== undefined && cols.time !== undefined)) && cols.action !== undefined) return 'events';
+    return null;
+  }
+
+  /* ----- Zellen lesen ----- */
+
+  static validDate(y, m, d) {
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d
+      ? `${y}-${DateUtil.pad(m)}-${DateUtil.pad(d)}` : null;
+  }
+
+  /** Text/Zahl/Zelle -> { d, t, text } (nur was sich sicher lesen lässt) */
+  static parts(cell) {
+    if (cell && typeof cell === 'object') return { d: cell.d || null, t: cell.t || null, text: '' };
+    if (typeof cell === 'number') {
+      // Zahl ohne Formatierung: Seriennummer eines Datums (z. B. 45000) oder Tagesbruchteil
+      if (cell >= 20000 && cell < 80000) { const s = SheetReader.serial(cell, 'datetime'); return { d: s.d, t: s.t === '00:00' ? null : s.t, text: '' }; }
+      if (cell > 0 && cell < 1) return { d: null, t: SheetReader.serial(cell, 'time').t, text: '' };
+      return { d: null, t: null, text: String(cell) };
+    }
+    let s = String(cell ?? '').trim();
+    if (!s) return { d: null, t: null, text: '' };
+    let d = null;
+    let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) { d = WorkTableParser.validDate(+m[1], +m[2], +m[3]); s = s.replace(m[0], ' '); }
+    else if ((m = s.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/))) {
+      const y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+      d = WorkTableParser.validDate(y, +m[2], +m[1]);
+      s = s.replace(m[0], ' ');
+    }
+    let t = null;
+    m = s.match(/(\d{1,2})\s*[:.h]\s*(\d{2})(?:\s*[:.]\s*\d{2})?\s*(am|pm)?/i);
+    if (m) {
+      let hh = +m[1];
+      const mm = +m[2];
+      if (m[3]) { hh = hh % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0); }
+      if (hh <= 23 && mm <= 59) t = `${DateUtil.pad(hh)}:${DateUtil.pad(mm)}`;
+    } else if ((m = s.match(/^\s*(\d{1,2})\s*(uhr|h)\s*$/i)) && +m[1] <= 23) t = `${DateUtil.pad(+m[1])}:00`;
+    return { d, t, text: s.trim() };
+  }
+
+  /** Arbeitsort-Text -> { key: 'buero'|'ho'|'', unknown: bool } */
+  static place(cell) {
+    const raw = typeof cell === 'string' ? cell : '';
+    const f = WorkTableParser.fold(raw);
+    if (!f) return { key: '', unknown: false, raw: '' };
+    const ho = /home|zuhause|remote|mobil|^ho$|^h o$|^h$/.test(f);
+    const bu = /buro|buero|office|firma|betrieb|^b$|^bu$/.test(f.replace(/home ?office/g, ''));
+    if (ho && bu) return { key: '', unknown: true, raw: raw.trim() };
+    if (ho) return { key: 'ho', unknown: false, raw: raw.trim() };
+    if (bu) return { key: 'buero', unknown: false, raw: raw.trim() };
+    return { key: '', unknown: true, raw: raw.trim() };
+  }
+
+  /** Pause in Minuten oder null (nicht lesbar / leer) */
+  static pause(cell) {
+    if (cell && typeof cell === 'object') {
+      if (!cell.t) return null;
+      const [h, m] = cell.t.split(':').map(Number);
+      return h * 60 + m;
+    }
+    if (typeof cell === 'number') return cell > 0 && cell < 1 ? Math.round(cell * 1440) : Math.round(cell);
+    const s = String(cell ?? '').trim().toLowerCase().replace(',', '.');
+    if (!s) return null;
+    let m;
+    if ((m = s.match(/^(\d+)\s*(min\w*)?$/))) return +m[1];
+    if ((m = s.match(/^(\d{1,2}):(\d{2})$/))) return +m[1] * 60 + +m[2];
+    if ((m = s.match(/^(\d+(?:\.\d+)?)\s*(h|std\w*)$/))) return Math.round(+m[1] * 60);
+    return null;
+  }
+
+  /** "08:00-12:00, 13:00-17:00" -> [{start, end}] (nur lesbare Paare) */
+  static ranges(cell) {
+    const text = typeof cell === 'string' ? cell : '';
+    const out = [];
+    const re = /(\d{1,2}[:.]\d{2})\s*(?:-|–|—|bis|to)\s*(\d{1,2}[:.]\d{2})/gi;
+    let m;
+    while ((m = re.exec(text))) {
+      const a = WorkTableParser.parts(m[1]).t, b = WorkTableParser.parts(m[2]).t;
+      if (a && b) out.push({ start: a, end: b });
+    }
+    return out;
+  }
+
+  /* ----- Zeilen -> Zeitblöcke ----- */
+
+  /** Blatt auswerten: { mode, items } oder null, wenn keine passende Kopfzeile gefunden wurde */
+  static parse(rows) {
+    const head = WorkTableParser.findHeader(rows);
+    if (!head) return null;
+    const { cols, mode } = head;
+    const body = rows.slice(head.headerIndex + 1);
+    const cell = (r, f) => (cols[f] === undefined ? '' : (r.cells[cols[f]] ?? ''));
+    const items = [];
+    let lastDay = null;
+    const SKIP = /^(summe|gesamt|total|durchschnitt|ø|mittelwert|ergebnis)/;
+
+    const base = (r, p) => ({ rowNo: r.no, day: '', start: '', end: '', place: '', rawPlace: '', pause: null, notes: [], raw: {}, ...p });
+
+    if (mode === 'events') return { mode, items: WorkTableParser.parseEvents(body, cols), cols };
+
+    for (const r of body) {
+      const cells = r.cells;
+      if (cells.every(c => String(typeof c === 'object' ? (c.d || c.t || '') : c ?? '').trim() === '')) continue;
+      const first = WorkTableParser.fold(cells.find(c => typeof c === 'string' && c.trim()) || '');
+      if (first && SKIP.test(first)) continue;
+      const dateP = WorkTableParser.parts(mode === 'ranges' && cols.date === undefined ? cell(r, 'stamp') : cell(r, 'date'));
+      const pl = WorkTableParser.place(cell(r, 'place'));
+      const pause = WorkTableParser.pause(cell(r, 'pause'));
+      const notes = [];
+      let day = dateP.d || '';
+      if (!day) {
+        // Datum kann auch in der Beginn-Zelle stecken (Datum + Uhrzeit)
+        const sp = WorkTableParser.parts(cell(r, 'start'));
+        if (sp.d) day = sp.d;
+      }
+      if (!day && lastDay && !WorkTableParser.parts(cell(r, 'date')).text && cols.date !== undefined) {
+        day = lastDay; notes.push('Datum fehlte – von der Zeile darüber übernommen');
+      }
+      if (day) lastDay = day;
+      const rawDate = String(typeof cell(r, 'date') === 'object' ? '' : cell(r, 'date') ?? '').trim();
+
+      const make = (start, end, rawS, rawE, extra = {}) => items.push(base(r, {
+        day, start, end, place: pl.key, rawPlace: pl.unknown ? pl.raw : '', pause, notes: [...notes],
+        raw: { day: rawDate, start: rawS, end: rawE }, ...extra,
+      }));
+
+      if (mode === 'ranges') {
+        const rs = WorkTableParser.ranges(cell(r, 'ranges'));
+        if (!rs.length) { make('', '', String(cell(r, 'ranges') ?? '').trim(), ''); continue; }
+        rs.forEach((x, i) => make(x.start, x.end, x.start, x.end, { pause: i === 0 ? pause : null }));
+        continue;
+      }
+      const sP = WorkTableParser.parts(cell(r, 'start')), eP = WorkTableParser.parts(cell(r, 'end'));
+      const rawS = typeof cell(r, 'start') === 'string' ? cell(r, 'start').trim() : '';
+      const rawE = typeof cell(r, 'end') === 'string' ? cell(r, 'end').trim() : '';
+      // Zeile nur mit Datum (z. B. Urlaub/Feiertag ohne Zeiten) ist keine Arbeitszeit
+      if (!sP.t && !eP.t && !rawS && !rawE) { if (!day || !pl.key) continue; }
+      make(sP.t || '', eP.t || '', rawS, rawE);
+      if (eP.d && day && eP.d !== day && eP.d !== DateUtil.addDays(day, 1)) items[items.length - 1].notes.push(`Ende-Datum ${DateUtil.short(eP.d)} passt nicht zum Tag`);
+    }
+    return { mode, items, cols };
+  }
+
+  /** Zeitstempel-Zeilen (Zeitpunkt + Aktion) in Reihenfolge paaren: Beginn → Ende */
+  static parseEvents(body, cols) {
+    const ev = [];
+    body.forEach((r, idx) => {
+      const g = f => (cols[f] === undefined ? '' : (r.cells[cols[f]] ?? ''));
+      let p = WorkTableParser.parts(g('stamp'));
+      if (!p.d || !p.t) {
+        const d = WorkTableParser.parts(g('date')), t = WorkTableParser.parts(g('time'));
+        p = { d: p.d || d.d, t: p.t || t.t };
+      }
+      const a = WorkTableParser.fold(g('action'));
+      if (!a && !p.d && !p.t) return;
+      const kind = /ende|gehen|aus|out|feierabend|stop|end/.test(a) ? 'ende' : /beginn|start|kommen|ein|in|anfang|begin/.test(a) ? 'start' : '';
+      let pl = WorkTableParser.place(g('place'));
+      if (!pl.key) { const pa = WorkTableParser.place(g('action')); if (pa.key) pl = pa; }
+      ev.push({ rowNo: r.no, idx, d: p.d || '', t: p.t || '', kind, pl, raw: String(g('action') ?? '') });
+    });
+    ev.sort((x, y) => (`${x.d}T${x.t}` < `${y.d}T${y.t}` ? -1 : `${x.d}T${x.t}` > `${y.d}T${y.t}` ? 1 : x.idx - y.idx));
+    const items = [];
+    let open = null;
+    const mk = (e, p) => ({ rowNo: e.rowNo, day: e.d, start: '', end: '', place: e.pl.key, rawPlace: e.pl.unknown ? e.pl.raw : '', pause: null, notes: [], raw: {}, ...p });
+    for (const e of ev) {
+      if (!e.kind) { items.push(mk(e, { notes: [`Aktion „${e.raw}“ nicht erkannt`], raw: { start: e.raw, end: '' } })); continue; }
+      if (e.kind === 'start') {
+        if (open) items.push(open);                       // vorheriger Beginn ohne Ende
+        open = mk(e, { start: e.t, raw: { start: `${e.d} ${e.t}`, end: '' } });
+      } else if (open) {
+        open.end = e.t;
+        if (e.d && e.d !== open.day && e.d !== DateUtil.addDays(open.day, 1)) open.notes.push('Ende liegt an einem anderen Tag');
+        if (!open.place && e.pl.key) open.place = e.pl.key;
+        else if (open.place && e.pl.key && open.place !== e.pl.key) open.notes.push('Ort bei Beginn und Ende verschieden');
+        items.push(open); open = null;
+      } else items.push(mk(e, { end: e.t, notes: ['Beginn fehlt'], raw: { start: '', end: `${e.d} ${e.t}` } }));
+    }
+    if (open) items.push(open);
+    return items;
+  }
+}
+
+/** Prüft Zeilen eines Imports gegen sich selbst und die vorhandenen Daten und liefert Hinweise je Zeile */
+class ImportPlan {
+  /** Rohdaten (Parser-Items) -> bearbeitbare Zeilen mit eindeutiger ID */
+  static rows(items) {
+    return items.map((it, i) => ({
+      id: i + 1, include: true, resolution: null, ...it, issues: [], stamps: null,
+    }));
+  }
+
+  /** Beginn-/Endstempel einer Zeile (null, wenn Angaben fehlen) */
+  static stamps(r) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.day) || !/^\d{2}:\d{2}$/.test(r.start) || !/^\d{2}:\d{2}$/.test(r.end)) return null;
+    return { s: `${r.day}T${r.start}`, e: WorkTime.endStamp(r.day, r.start, r.end) };
+  }
+
+  /** Alle Zeilen prüfen; setzt r.issues = [{ level: 'error'|'warn'|'info', text }] und r.conflicts */
+  static check(rows, work, today) {
+    for (const r of rows) { r.issues = []; r.conflicts = []; r.stamps = null; r.dupe = ''; }
+    const err = (r, text) => r.issues.push({ level: 'error', text });
+    const warn = (r, text) => r.issues.push({ level: 'warn', text });
+    const live = rows.filter(r => r.include);
+
+    for (const r of live) {
+      const dayOk = /^\d{4}-\d{2}-\d{2}$/.test(r.day);
+      if (!dayOk) err(r, `Datum fehlt oder ist unlesbar${r.raw.day ? ` („${r.raw.day}“)` : ''}.`);
+      else if (r.day > today) err(r, 'Das Datum liegt in der Zukunft.');
+      if (!r.start) err(r, `Beginn fehlt${r.raw.start ? ` oder ist unlesbar („${r.raw.start}“)` : ''}.`);
+      if (!r.end) err(r, `Ende fehlt${r.raw.end ? ` oder ist unlesbar („${r.raw.end}“)` : ''}.`);
+      for (const n of r.notes) warn(r, n);
+      if (r.rawPlace) warn(r, `Ort „${r.rawPlace}“ nicht erkannt – bitte Büro oder Homeoffice wählen.`);
+      else if (!r.place) warn(r, 'Ort fehlt – bitte Büro oder Homeoffice wählen (oder leer lassen).');
+      if (dayOk && r.start && r.end) {
+        if (r.start === r.end) err(r, 'Beginn und Ende sind gleich.');
+        else {
+          r.stamps = ImportPlan.stamps(r);
+          if (r.stamps && WorkTime.minutes(r.stamps.s, r.stamps.e) > WORK_MAX_OPEN_HOURS * 60) {
+            r.stamps = null; err(r, `Mehr als ${WORK_MAX_OPEN_HOURS} Stunden – bitte Zeiten prüfen.`);
+          }
+        }
+      }
+    }
+
+    // gegen sich selbst
+    const valid = live.filter(r => r.stamps);
+    for (let i = 0; i < valid.length; i++) for (let j = i + 1; j < valid.length; j++) {
+      const a = valid[i], b = valid[j];
+      if (!(a.stamps.s < b.stamps.e && b.stamps.s < a.stamps.e)) continue;
+      if (a.stamps.s === b.stamps.s && a.stamps.e === b.stamps.e) {
+        b.dupe = 'Doppelt in der Datei'; err(b, `Doppelt: gleicher Zeitblock wie in Zeile ${a.rowNo} – bitte eine Zeile überspringen.`);
+      } else {
+        err(a, `Überschneidet sich mit Zeile ${b.rowNo}.`);
+        err(b, `Überschneidet sich mit Zeile ${a.rowNo}.`);
+      }
+    }
+
+    // gegen vorhandene Einträge
+    for (const r of valid) {
+      for (const k of [DateUtil.addDays(r.day, -1), r.day, DateUtil.addDays(r.day, 1)]) {
+        const w = work(k);
+        if (!w) continue;
+        w.sessions.forEach((s, index) => {
+          if (!s.e || !(r.stamps.s < s.e && s.s < r.stamps.e)) return;
+          r.conflicts.push({ key: k, index, s: s.s, e: s.e, same: s.s === r.stamps.s && s.e === r.stamps.e });
+        });
+      }
+      if (!r.conflicts.length) continue;
+      const exact = r.conflicts.find(c => c.same);
+      const list = r.conflicts.map(c => `${WorkTime.timeOf(c.s)}–${WorkTime.timeOf(c.e)}`).join(', ');
+      if (exact && r.conflicts.length === 1) r.dupe = 'Bereits vorhanden';
+      if (exact && r.conflicts.length === 1) err(r, 'Bereits vorhanden (gleicher Zeitblock) – überspringen oder Zeiten ändern.');
+      else if (!r.resolution) err(r, `Überschneidet sich mit vorhandenen Einträgen (${list}) – bitte entscheiden.`);
+      else if (r.resolution === 'add') warn(r, `Wird zusätzlich zu ${list} gespeichert.`);
+      else if (r.resolution === 'replace') warn(r, `Ersetzt ${list}.`);
+    }
+    return rows;
+  }
+
+  /** Anzahl nach Zustand: Fehler (blockierend), Warnungen, importierbar */
+  static summary(rows) {
+    const live = rows.filter(r => r.include);
+    return {
+      total: rows.length, included: live.length,
+      errors: live.filter(r => r.issues.some(i => i.level === 'error')).length,
+      warns: live.filter(r => r.issues.some(i => i.level === 'warn')).length,
+      skipped: rows.length - live.length,
+    };
+  }
+
+  /** Werktage (Mo–Fr) zwischen frühestem und spätestem Tag ohne Zeitblock (aus Datei oder vorhandenen Daten) */
+  static gaps(rows, work) {
+    const days = rows.filter(r => r.include && r.stamps).map(r => r.day).sort();
+    if (!days.length) return [];
+    const have = new Set(days);
+    const out = [];
+    for (let k = days[0]; k <= days[days.length - 1]; k = DateUtil.addDays(k, 1)) {
+      const wd = DateUtil.fromKey(k).getDay();
+      if (wd === 0 || wd === 6 || have.has(k)) continue;
+      const w = work(k);
+      if (!w || !w.sessions.length) out.push(k);
+    }
+    return out;
+  }
+}
+
+/* ---------- 5c. Import-Dialog: prüfen, ergänzen, korrigieren, übernehmen ---------- */
+
+class ImportView {
+  constructor(app) {
+    this.app = app;
+    this.rows = [];
+    this.mode = '';
+    this.onlyProblems = false;
+    this.nextId = 1;
+  }
+
+  /** Datei lesen, auswerten und den Prüf-Dialog öffnen; gibt eine Meldung zurück, wenn nichts zu prüfen ist */
+  async start(file) {
+    let sheets;
+    try { sheets = await SheetReader.fromFile(file); }
+    catch (e) { return e.message || 'Die Datei konnte nicht gelesen werden.'; }
+    let parsed = null;
+    for (const sh of sheets) {
+      const p = WorkTableParser.parse(sh.rows);
+      if (p && p.items.length) { parsed = p; break; }
+    }
+    if (!parsed) {
+      return 'Keine Arbeitszeiten erkannt. Die Tabelle braucht eine Kopfzeile, z. B. „Datum“, „Beginn“, „Ende“ (optional „Ort“, „Pause“) – oder „Zeitstempel“ und „Aktion“.';
+    }
+    this.mode = parsed.mode;
+    this.rows = ImportPlan.rows(parsed.items);
+    this.nextId = this.rows.length + 1;
+    this.check();
+    // Bereits vorhandene bzw. doppelte Zeilen standardmäßig überspringen
+    for (const r of this.rows) if (r.dupe) { r.include = false; r.auto = r.dupe; }
+    this.check();
+    this.onlyProblems = this.rows.length > 12 && ImportPlan.summary(this.rows).errors > 0;
+    this.open();
+    return '';
+  }
+
+  work() { return key => this.app.store.getWork(key); }
+  check() { ImportPlan.check(this.rows, this.work(), DateUtil.today()); }
+
+  open() {
+    this.el = h('div', { class: 'impwrap', role: 'dialog', 'aria-modal': 'true' });
+    document.body.append(this.el);
+    this.draw();
+  }
+  close() { if (this.el) this.el.remove(); this.el = null; }
+
+  /** Dialog neu aufbauen (Scrollposition bleibt erhalten) */
+  draw() {
+    if (!this.el) return;
+    const old = this.el.querySelector('.impbody');
+    const top = old ? old.scrollTop : 0;
+    const sum = ImportPlan.summary(this.rows);
+    const modeText = { interval: 'Beginn/Ende je Zeile', ranges: 'mehrere Zeitblöcke je Zeile', events: 'Zeitstempel mit Aktion' }[this.mode];
+    const blocked = sum.errors > 0 || sum.included === 0;
+
+    const head = h('div', { class: 'imphead' },
+      h('h1', {}, 'Import prüfen'),
+      h('div', { class: 'hint' }, `${sum.total} ${sum.total === 1 ? 'Zeile' : 'Zeilen'} erkannt (${modeText}) · ${sum.included - sum.errors} bereit` +
+        `${sum.errors ? ` · ${sum.errors} mit Fehlern` : ''}${sum.warns ? ` · ${sum.warns} mit Hinweis` : ''}${sum.skipped ? ` · ${sum.skipped} übersprungen` : ''}`),
+      sum.errors ? h('div', { class: 'issue error' }, 'Bitte die rot markierten Zeilen ergänzen, korrigieren oder abwählen.') : null,
+      h('label', { class: 'impfilter' },
+        h('input', { type: 'checkbox', checked: this.onlyProblems, onchange: e => { this.onlyProblems = e.target.checked; this.draw(); } }),
+        ' Nur Zeilen mit Problemen zeigen'));
+
+    const shown = this.rows.filter(r => !this.onlyProblems || r.issues.length || !r.include);
+    const gaps = ImportPlan.gaps(this.rows, this.work());
+    const body = h('div', { class: 'impbody' },
+      shown.map(r => this.rowCard(r)),
+      !shown.length ? h('div', { class: 'hint' }, 'Keine Probleme gefunden.') : null,
+      h('button', { class: 'btn secondary block', type: 'button', onclick: () => this.addRow() }, '+ Zeile hinzufügen'),
+      gaps.length ? dropdown(`Werktage ohne Eintrag (${gaps.length})`,
+        h('div', { class: 'hint', style: 'margin-bottom:10px' }, 'Für diese Werktage zwischen erstem und letztem Tag der Datei gibt es keine Arbeitszeit. Bei Bedarf eine Zeile ergänzen.'),
+        h('div', { class: 'chips' }, gaps.slice(0, 60).map(k => h('button', { class: 'chip', type: 'button', onclick: () => this.addRow(k) },
+          `${DateUtil.weekdayShort(k)} ${DateUtil.short(k)}`))),
+        gaps.length > 60 ? h('div', { class: 'hint' }, `… und ${gaps.length - 60} weitere`) : null) : null);
+
+    const foot = h('div', { class: 'impfoot' },
+      h('button', { class: 'btn secondary', type: 'button', style: 'flex:1', onclick: () => this.close() }, 'Abbrechen'),
+      h('button', { class: 'btn', type: 'button', style: 'flex:2', disabled: blocked, onclick: () => this.commit() },
+        `Importieren (${sum.included})`));
+
+    this.el.replaceChildren(head, body, foot);
+    body.scrollTop = top;
+  }
+
+  /** Eine Zeile als Karte mit bearbeitbaren Feldern und Hinweisen */
+  rowCard(r) {
+    const hasErr = r.issues.some(i => i.level === 'error');
+    const set = (field, value) => { r[field] = value; r.auto = ''; this.check(); this.draw(); };
+    const f = (label, input) => h('div', { class: 'wf' }, h('div', { class: 'wl' }, label), input);
+    const place = h('select', { class: 'placesel', 'aria-label': 'Ort', onchange: e => { r.place = e.target.value; r.rawPlace = ''; this.check(); this.draw(); } },
+      h('option', { value: '' }, 'Ort: –'),
+      Object.entries(WORK_PLACES).map(([k, n]) => h('option', Object.assign({ value: k }, r.place === k ? { selected: true } : {}), n)));
+    const conflict = r.include && r.conflicts.length && !(r.conflicts.length === 1 && r.conflicts[0].same)
+      ? h('select', { class: 'placesel', 'aria-label': 'Umgang mit Überschneidung', onchange: e => { r.resolution = e.target.value || null; this.check(); this.draw(); } },
+          h('option', { value: '' }, 'Überschneidung: bitte wählen'),
+          h('option', Object.assign({ value: 'add' }, r.resolution === 'add' ? { selected: true } : {}), 'zusätzlich speichern'),
+          h('option', Object.assign({ value: 'replace' }, r.resolution === 'replace' ? { selected: true } : {}), 'vorhandene ersetzen')) : null;
+    const original = [r.raw.day, r.raw.start, r.raw.end].some(Boolean) ? `Original: ${[r.raw.day, r.raw.start, r.raw.end].filter(Boolean).join(' · ')}` : '';
+    return h('div', { class: `improw${hasErr ? ' err' : ''}${r.include ? '' : ' off'}` },
+      h('div', { class: 'imptop' },
+        h('label', { class: 'impinc' },
+          h('input', { type: 'checkbox', checked: r.include, onchange: e => { r.include = e.target.checked; r.auto = ''; this.check(); this.draw(); } }),
+          ` Zeile ${r.rowNo}`),
+        h('span', { class: 'hint' }, r.include ? (r.pause != null ? `Pause ${r.pause} min` : '') : (r.auto || 'übersprungen')),
+        h('button', { class: 'ibtn del', type: 'button', 'aria-label': 'Zeile entfernen', onclick: () => { this.rows = this.rows.filter(x => x !== r); this.check(); this.draw(); } }, '×')),
+      h('div', { class: 'impgrid' },
+        f('Datum', h('input', { type: 'date', value: r.day, max: DateUtil.today(), onchange: e => set('day', e.target.value) })),
+        f('Beginn', h('input', { type: 'time', value: r.start, onchange: e => set('start', e.target.value) })),
+        f('Ende', h('input', { type: 'time', value: r.end, onchange: e => set('end', e.target.value) }))),
+      h('div', { class: 'imprest' }, place, conflict),
+      original ? h('div', { class: 'hint', style: 'margin-top:6px' }, original) : null,
+      r.include ? r.issues.map(i => h('div', { class: `issue ${i.level}` }, i.text)) : null);
+  }
+
+  addRow(day = '') {
+    this.rows.push(Object.assign(ImportPlan.rows([{ rowNo: '+', day, start: '', end: '', place: '', rawPlace: '', pause: null, notes: [], raw: {} }])[0], { id: this.nextId++ }));
+    this.check();
+    this.draw();
+    const b = this.el.querySelector('.impbody');
+    if (b) b.scrollTop = b.scrollHeight;
+  }
+
+  /** Geprüfte Zeilen in die jeweiligen Tage schreiben */
+  async commit() {
+    ImportPlan.check(this.rows, this.work(), DateUtil.today());
+    const sum = ImportPlan.summary(this.rows);
+    if (sum.errors || !sum.included) { this.draw(); return; }
+    const r = this.app.work.importBlocks(this.rows.filter(x => x.include && x.stamps));
+    await this.app.store.flush();
+    this.close();
+    this.app.toast(`${r.blocks} ${r.blocks === 1 ? 'Zeitblock' : 'Zeitblöcke'} an ${r.days} ${r.days === 1 ? 'Tag' : 'Tagen'} importiert${r.replaced ? `, ${r.replaced} ersetzt` : ''}`, 7000);
+    this.app.render();
+  }
+}
+
 /* ---------- 6. Exporter ---------- */
 
 class Exporter {
@@ -1651,6 +2395,13 @@ class Exporter {
       ]);
     }
     return Exporter.toCsv(rows);
+  }
+
+  /** Vorlage für den Import: Kopfzeile plus zwei Beispielzeilen */
+  static workTemplateCsv() {
+    return Exporter.toCsv([['Datum', 'Beginn', 'Ende', 'Ort', 'Pause'],
+      ['02.03.2026', '08:00', '16:30', 'Büro', '30'],
+      ['03.03.2026', '08:30', '17:00', 'Homeoffice', '45']]);
   }
 
   static backupJson(store) {
@@ -2416,6 +3167,28 @@ class MoreView {
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => fileInput.click() }, 'Backup einspielen'),
       fileInput);
 
+    // --- Arbeitszeiten importieren (Excel / CSV) ---
+    const impMsg = h('div', { class: 'hint', style: 'margin-bottom:10px' });
+    const impInput = h('input', { type: 'file', hidden: true,
+      accept: '.xlsx,.csv,.txt,.numbers,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain' });
+    impInput.addEventListener('change', async () => {
+      const file = impInput.files[0];
+      impInput.value = '';
+      if (!file) return;
+      impMsg.textContent = 'Lese Datei …';
+      impMsg.textContent = await new ImportView(this.app).start(file);
+    });
+    const importCard = h('div', { class: 'card' },
+      infoHead('Arbeitszeiten importieren', 'Excel (.xlsx) oder CSV mit Datum, Beginn, Ende und optional Ort und Pause. Fehlende, doppelte oder unklare Angaben zeigt die App vor dem Speichern zur Korrektur an. Numbers-Tabellen vorher in Numbers über „Exportieren“ als Excel oder CSV sichern.'),
+      impMsg,
+      h('button', { class: 'btn block', type: 'button', onclick: () => impInput.click() }, 'Tabelle auswählen'),
+      dropdown('Spaltenaufbau & Vorlage',
+        h('div', { class: 'hint', style: 'margin-bottom:10px' },
+          'Kopfzeile mit „Datum“, „Beginn“, „Ende“ sowie optional „Ort“ (Büro/Homeoffice) und „Pause“ (Minuten). Alternativ „Zeitstempel“ und „Aktion“ (Beginn/Ende) oder eine Spalte „Zeiten“ wie 08:00-12:00, 13:00-17:00. Endet ein Block nach Mitternacht, gehört er zum Tag des Beginns.'),
+        h('button', { class: 'btn secondary block', type: 'button',
+          onclick: () => Exporter.deliver('arbeitszeiten-vorlage.csv', Exporter.workTemplateCsv(), 'text/csv') }, 'Vorlage (CSV) laden')),
+      impInput);
+
     // --- Info & Löschen ---
     const infoCard = h('div', { class: 'card' },
       infoHead('Info', 'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
@@ -2425,7 +3198,7 @@ class MoreView {
     // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
     const open = this.app.vault.unlocked;
     mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildInboxCard(),
-      open ? [exportCard, backupCard, infoCard] : null);
+      open ? [exportCard, importCard, backupCard, infoCard] : null);
   }
 
   /** Passwortschutz: sofort sperren, automatische Sperre, Face ID, Passwort ändern */
