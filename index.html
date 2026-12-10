@@ -488,6 +488,7 @@ const WORK_DEBOUNCE_MS = 30 * 1000;
 const PENDING_ENDS_KEY = 'tagebuch.pendingEnds';
 /** Ein Beginn ohne Ende gilt nach so vielen Stunden als vergessen (Nachtschichten bleiben möglich) */
 const WORK_MAX_OPEN_HOURS = 16;
+const WORK_MERGE_MAX_GAP_MIN = 120;   // Lücke zwischen zwei Blöcken desselben Tages, die noch als Pause (z. B. Mittag) gilt
 
 /** Icon-Pfade (24x24, Linienstil) */
 const ICON_PATHS = {
@@ -1421,13 +1422,46 @@ class WorkService {
     return null;
   }
 
-  /** Arbeitszeit eines Tages ändern: Kopie bearbeiten und speichern (optional nach Beginn sortieren) */
-  _write(key, mutate, sort = true) {
+  /**
+   * Arbeitszeit eines Tages ändern: Kopie bearbeiten und speichern (optional nach Beginn sortieren).
+   * merge = true: aufeinanderfolgende Blöcke mit kurzer Lücke werden zusammengefasst (siehe mergeBreaks).
+   * Setzt die mutate-Funktion work.keepPause = true, wird die Lücke nicht zusätzlich als Pause gezählt.
+   */
+  _write(key, mutate, sort = true, merge = true) {
     const cur = this.store.getWork(key);
     const work = { sessions: cur ? cur.sessions.map(s => ({ ...s })) : [], pause: cur ? cur.pause || 0 : 0 };
     mutate(work);
     if (sort) work.sessions.sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : 0));
+    this.lastMerged = merge ? WorkService.mergeBreaks(work, !work.keepPause) : [];
+    delete work.keepPause;
     this.store.update(key, { work });
+  }
+
+  /**
+   * Pausen erkennen: Zwei abgeschlossene Blöcke desselben Tages mit höchstens WORK_MERGE_MAX_GAP_MIN Minuten
+   * Abstand (z. B. 8–12 und 13–17 Uhr) sind Vor- und Nachmittag mit Mittagspause. Sie werden zu einem Block
+   * zusammengefasst und die Lücke zur Pause des Tages addiert. Nicht zusammengefasst werden Blöcke mit
+   * verschiedenem Ort (Büro/Homeoffice), offene Blöcke und Blöcke über Mitternacht.
+   * Gibt die zusammengefassten Lücken in Minuten zurück (leer = nichts geändert).
+   */
+  static mergeBreaks(work, addGap = true) {
+    const list = work.sessions.map(s => ({ ...s })).sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : 0));
+    const gaps = [];
+    for (let i = 0; i < list.length - 1;) {
+      const a = list[i], b = list[i + 1];
+      const gap = a.e && b.e ? WorkTime.minutes(a.e, b.s) : -1;
+      const sameDay = a.e && WorkTime.dayOf(a.s) === WorkTime.dayOf(a.e) && WorkTime.dayOf(a.s) === WorkTime.dayOf(b.s);
+      if (sameDay && gap >= 0 && gap <= WORK_MERGE_MAX_GAP_MIN && (!a.o || !b.o || a.o === b.o) && b.e > a.e) {
+        a.e = b.e;
+        if (b.o && !a.o) a.o = b.o;
+        gaps.push(gap);
+        list.splice(i + 1, 1);
+      } else i++;
+    }
+    if (!gaps.length) return [];
+    work.sessions = list;
+    if (addGap) work.pause = Math.min(600, (work.pause || 0) + gaps.reduce((x, y) => x + y, 0));
+    return gaps;
   }
 
   /* ----- Aktionen per Knopfdruck, Kurzbefehl oder NFC-Tag (liefern { ok, message }) ----- */
@@ -1452,7 +1486,8 @@ class WorkService {
     }
     if (stamp < open.s.s) return { ok: false, message: 'Arbeitsende nicht gespeichert: Es liegt vor dem Beginn.' };
     this._write(open.key, w => { w.sessions[open.index].e = stamp; });
-    return { ok: true, message: `Arbeitsende ${WorkTime.timeOf(stamp)} gespeichert · ${WorkTime.fmtDur(WorkTime.minutes(open.s.s, stamp))} h${open.s.o ? ` (${WORK_PLACES[open.s.o]})` : ''}` };
+    const gap = this.lastMerged.reduce((x, y) => x + y, 0);
+    return { ok: true, message: `Arbeitsende ${WorkTime.timeOf(stamp)} gespeichert · ${WorkTime.fmtDur(WorkTime.minutes(open.s.s, stamp))} h${open.s.o ? ` (${WORK_PLACES[open.s.o]})` : ''}${this.lastMerged.length ? ` · Pause ${gap} min ergänzt` : ''}` };
   }
 
   /** Fertigen Zeitblock speichern (z. B. Ende per Stempel, Beginn nachträglich angegeben); liegt unter dem Tag des Beginns */
@@ -1477,16 +1512,18 @@ class WorkService {
       }
     }
     for (const [key, ids] of remove) this._write(key, w => { w.sessions = w.sessions.filter(s => !ids.has(`${s.s}|${s.e}`)); });
-    const days = new Set();
-    for (const r of rows) {
-      days.add(r.day);
-      this._write(r.day, w => {
-        w.sessions.push(WORK_PLACES[r.place] ? { s: r.stamps.s, e: r.stamps.e, o: r.place } : { s: r.stamps.s, e: r.stamps.e });
-        // Pause nur übernehmen, wenn für den Tag noch keine hinterlegt ist
-        if (!w.pause && r.pause > 0 && r.pause <= 600) w.pause = r.pause;
+    const byDay = new Map();
+    for (const r of rows) byDay.set(r.day, [...(byDay.get(r.day) || []), r]);
+    for (const [day, list] of byDay) {
+      this._write(day, w => {
+        for (const r of list) w.sessions.push(WORK_PLACES[r.place] ? { s: r.stamps.s, e: r.stamps.e, o: r.place } : { s: r.stamps.s, e: r.stamps.e });
+        // Pause aus der Datei nur übernehmen, wenn für den Tag noch keine hinterlegt ist
+        const given = list.map(r => r.pause).find(x => x > 0 && x <= 600);
+        if (!w.pause && given) w.pause = given;
+        w.keepPause = !!w.pause;                 // angegebene Pause hat Vorrang vor Lücken zwischen Blöcken
       });
     }
-    return { blocks: rows.length, days: days.size, replaced };
+    return { blocks: rows.length, days: byDay.size, replaced };
   }
 
   /** Umschalten: läuft ein Block, wird er beendet, sonst beginnt ein neuer */
@@ -1516,7 +1553,7 @@ class WorkService {
       if (!s) return;
       s.s = `${key}T${startTime}`;
       s.e = endTime ? WorkTime.endStamp(key, startTime, endTime) : null;
-    }, false);
+    }, false, true);
   }
   /** Arbeitsort eines Blocks setzen (leer = nicht angegeben) */
   setPlace(key, index, place) {
@@ -1524,12 +1561,12 @@ class WorkService {
       const b = w.sessions[index];
       if (!b) return;
       if (WORK_PLACES[place]) b.o = place; else delete b.o;
-    }, false);
+    }, false, false);
   }
-  removeSession(key, index) { this._write(key, w => { w.sessions.splice(index, 1); }, false); }
+  removeSession(key, index) { this._write(key, w => { w.sessions.splice(index, 1); }, false, false); }
   setPause(key, minutes) {
     const m = Math.max(0, Math.min(720, Math.round(Number(minutes) || 0)));
-    this._write(key, w => { w.pause = m; }, false);
+    this._write(key, w => { w.pause = m; }, false, false);
   }
   /** Vorschlag für neue Zeitblöcke: Zeiten des zuletzt erfassten Blocks (kürzere als 30 Min. zählen nicht), sonst 08:00–16:00 */
   defaultTimes() {
