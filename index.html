@@ -211,6 +211,7 @@ textarea { min-height: 150px; resize: vertical; }
   border: 0; background: var(--none); border-radius: 999px; padding: 8px 14px;
   font-size: 15px; font-weight: 600;
 }
+.chip.sel { background: var(--accent); color: var(--on-accent); }
 .chip .n { color: var(--muted); font-size: 12px; margin-left: 6px; font-weight: 700; }
 
 /* Rückblick */
@@ -1633,6 +1634,81 @@ class CloudInbox {
   }
 }
 
+/* ---------- 5d. Soll-Ist-Vergleich der Arbeitszeit ---------- */
+
+/**
+ * Soll-Arbeitszeit (Wochenstunden, Arbeitstage, optional Nettomonatsgehalt) und Auswertung.
+ * Die Einstellungen liegen nur lokal auf dem Gerät (localStorage) und werden nie in die Cloud geschickt.
+ * Das Soll verteilt sich gleichmäßig auf die gewählten Arbeitstage; Urlaub/Feiertage sind nicht berücksichtigt.
+ */
+class SollTarget {
+  static KEY = 'tagebuch.soll';
+
+  /** Gespeicherte Einstellung: { hours: Wochenstunden, days: [Wochentage 0=So..6=Sa], net: Nettomonatsgehalt } */
+  static load() {
+    const d = { hours: 0, days: [1, 2, 3, 4, 5], net: 0 };
+    try {
+      const v = JSON.parse(localStorage.getItem(SollTarget.KEY) || 'null');
+      if (v) {
+        if (v.hours > 0 && v.hours <= 80) d.hours = Number(v.hours);
+        if (Array.isArray(v.days) && v.days.length) d.days = v.days.filter(x => x >= 0 && x <= 6);
+        if (v.net > 0) d.net = Number(v.net);
+      }
+    } catch (e) { /* Standardwerte */ }
+    return d;
+  }
+  static save(cfg) { try { localStorage.setItem(SollTarget.KEY, JSON.stringify(cfg)); } catch (e) { /* ignorieren */ } }
+
+  constructor(cfg, store) { this.cfg = cfg; this.store = store; }
+
+  get active() { return this.cfg.hours > 0 && this.cfg.days.length > 0; }
+
+  /** Soll-Minuten eines Tages (0 an freien Wochentagen) */
+  soll(key) {
+    return this.cfg.days.includes(DateUtil.fromKey(key).getDay()) ? Math.round(this.cfg.hours * 60 / this.cfg.days.length) : 0;
+  }
+  /** Ist-Minuten eines Tages (Blöcke minus Pause) */
+  ist(key) { return WorkService.net(this.store.getWork(key)); }
+
+  /** Montag der Woche */
+  static weekStart(key) { return DateUtil.addDays(key, -((DateUtil.fromKey(key).getDay() + 6) % 7)); }
+  /** letzter Tag des Monats */
+  static monthEnd(key) { return DateUtil.addDays(DateUtil.addMonths(key.slice(0, 8) + '01', 1), -1); }
+
+  /**
+   * Auswertung von "from" bis "to" (to = Ende des Zeitraums, auch in der Zukunft). Gezählt wird bis heute;
+   * der heutige Tag zählt erst, wenn er Arbeitszeit hat (sonst wäre das Soll schon abgezogen).
+   */
+  period(from, to, today = DateUtil.today()) {
+    let soll = 0, ist = 0, sollFull = 0;
+    for (let k = from; k <= to; k = DateUtil.addDays(k, 1)) {
+      const s = this.soll(k);
+      sollFull += s;
+      if (k > today) continue;
+      const i = this.ist(k);
+      ist += i;
+      if (k < today || i > 0) soll += s;
+    }
+    const r = { soll, ist, diff: ist - soll, sollFull };
+    // Nettostundenlohn: anteiliges Gehalt (bis heute) geteilt durch tatsächliche Stunden
+    if (this.cfg.net > 0 && sollFull > 0) {
+      r.istRate = ist > 0 ? (this.cfg.net * soll / sollFull) / (ist / 60) : null;
+    }
+    return r;
+  }
+
+  /** Nettostundenlohn laut Vertrag: Monatsgehalt / (Wochenstunden × 52 / 12) */
+  sollRate() { return this.cfg.net > 0 && this.active ? this.cfg.net / (this.cfg.hours * 52 / 12) : null; }
+
+  /** Monate mit Arbeitszeit (neueste zuerst, höchstens n), jeweils als Monatsanfang "JJJJ-MM-01" */
+  months(n = 6) {
+    const today = DateUtil.today();
+    const set = new Set(this.store.keys().filter(k => k <= today && this.ist(k) > 0).map(k => k.slice(0, 7) + '-01'));
+    set.add(today.slice(0, 7) + '-01');
+    return [...set].sort().reverse().slice(0, n);
+  }
+}
+
 /* ---------- 5b. Arbeitszeit-Import (Excel / CSV) ---------- */
 
 /** Minimaler ZIP-Leser (genug für .xlsx): Dateien aus dem Zentralverzeichnis lesen und entpacken */
@@ -2972,7 +3048,45 @@ class StatsView {
 
     container.append(this.buildMoodCard(stats.moodStats(yr)));
     container.append(this.buildWorkCard(stats.workStats(yr), stats.workRecent(), yr));
+    container.append(this.buildSollCard());
     container.append(this.buildEventsCard(stats.eventStats(yr), yr));
+  }
+
+  /** Soll-Ist-Vergleich (Wochen/Monate) und Nettostundenlohn; Einstellungen unter "Mehr" */
+  buildSollCard() {
+    const card = h('div', { class: 'card' }, h('h2', {}, 'Soll-Ist-Vergleich'));
+    const t = new SollTarget(SollTarget.load(), this.app.store);
+    if (!t.active) {
+      card.append(h('div', { class: 'hint' }, 'Wochenarbeitszeit unter „Mehr“ → „Soll-Arbeitszeit“ festlegen, dann erscheint hier der Vergleich.'));
+      return card;
+    }
+    const today = DateUtil.today();
+    const dur = m => `${m < 0 ? '−' : ''}${WorkTime.fmtDur(Math.abs(m))} h`;
+    const eur = n => n == null ? '–' : `${n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €/h`;
+    const diff = m => h('b', { style: `color:${m < 0 ? 'var(--danger)' : 'var(--accent)'}` }, `${m > 0 ? '+' : ''}${dur(m)}`);
+    const row = (label, r, rate) => h('div', { class: 'kv' },
+      h('span', {}, label, h('div', { class: 'hint' }, `Soll ${dur(r.soll)} · Ist ${dur(r.ist)}${rate ? ` · ${eur(r.istRate)}` : ''}`)),
+      diff(r.diff));
+
+    const ws = SollTarget.weekStart(today);
+    card.append(
+      row('Diese Woche', t.period(ws, DateUtil.addDays(ws, 6))),
+      row('Letzte Woche', t.period(DateUtil.addDays(ws, -7), DateUtil.addDays(ws, -1))),
+      h('h2', { style: 'margin-top:18px' }, 'Monate'));
+    let total = 0;
+    for (const m of t.months()) {
+      const r = t.period(m, SollTarget.monthEnd(m));
+      total += r.diff;
+      card.append(row(`${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`, r, t.cfg.net > 0));
+    }
+    card.append(h('div', { class: 'kv' }, h('span', {}, 'Summe der angezeigten Monate'), diff(total)));
+
+    const sr = t.sollRate();
+    if (sr) card.append(h('h2', { style: 'margin-top:18px' }, 'Nettostundenlohn'),
+      h('div', { class: 'kv' }, h('span', {}, 'Soll (laut Wochenstunden)'), h('b', {}, eur(sr))),
+      h('div', { class: 'hint', style: 'margin-top:8px' }, 'Ist = anteiliges Nettogehalt geteilt durch die tatsächlich geleisteten Stunden (nach Pause). Mehrarbeit senkt den Stundenlohn. Urlaub und Feiertage sind nicht berücksichtigt und zählen als Fehlzeit.'));
+    else card.append(h('div', { class: 'hint', style: 'margin-top:10px' }, 'Für den Stundenlohn unter „Mehr“ ein Nettomonatsgehalt eintragen. Urlaub und Feiertage sind im Soll nicht berücksichtigt.'));
+    return card;
   }
 
   buildMoodCard(ms) {
@@ -3167,6 +3281,9 @@ class MoreView {
       h('button', { class: 'btn secondary block', type: 'button', onclick: () => fileInput.click() }, 'Backup einspielen'),
       fileInput);
 
+    // --- Soll-Arbeitszeit und Nettogehalt (nur lokal) ---
+    const sollCard = this.buildSollCard();
+
     // --- Arbeitszeiten importieren (Excel / CSV) ---
     const impMsg = h('div', { class: 'hint', style: 'margin-bottom:10px' });
     const impInput = h('input', { type: 'file', hidden: true,
@@ -3198,7 +3315,39 @@ class MoreView {
     // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
     const open = this.app.vault.unlocked;
     mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildInboxCard(),
-      open ? [exportCard, importCard, backupCard, infoCard] : null);
+      open ? [sollCard, exportCard, importCard, backupCard, infoCard] : null);
+  }
+
+  /** Einstellungen für Soll-Wochenarbeitszeit, Arbeitstage und Nettomonatsgehalt */
+  buildSollCard() {
+    const cfg = SollTarget.load();
+    const msg = h('div', { class: 'hint', style: 'margin:10px 0' });
+    const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
+    const hours = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'z. B. 38,5', value: cfg.hours ? String(cfg.hours).replace('.', ',') : '' });
+    const net = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'z. B. 2800', value: cfg.net ? String(cfg.net).replace('.', ',') : '' });
+    const save = () => {
+      const hrs = num(hours.value);
+      if (hrs > 80) { msg.textContent = 'Wochenstunden bitte zwischen 0 und 80.'; return; }
+      if (hrs && !cfg.days.length) { msg.textContent = 'Bitte mindestens einen Arbeitstag wählen.'; return; }
+      cfg.hours = hrs; cfg.net = num(net.value);
+      SollTarget.save(cfg);
+      msg.textContent = hrs ? 'Gespeichert.' : 'Soll-Vergleich ist aus (keine Wochenstunden).';
+    };
+    const dayChips = h('div', { class: 'chips', style: 'margin-bottom:12px' });
+    const drawDays = () => {
+      dayChips.replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(d => h('button', {
+        type: 'button', class: `chip${cfg.days.includes(d) ? ' sel' : ''}`,
+        onclick: () => { cfg.days = cfg.days.includes(d) ? cfg.days.filter(x => x !== d) : [...cfg.days, d]; drawDays(); save(); },
+      }, WEEKDAYS_SHORT[d])));
+    };
+    drawDays();
+    hours.addEventListener('change', save); net.addEventListener('change', save);
+    return h('div', { class: 'card' },
+      infoHead('Soll-Arbeitszeit', 'Die Wochenstunden verteilen sich gleichmäßig auf die Arbeitstage. Daraus entsteht in der Statistik der Soll-Ist-Vergleich. Mit dem Nettomonatsgehalt berechnet die App Soll- und Ist-Stundenlohn. Die Angaben bleiben nur auf diesem Gerät.'),
+      h('div', { class: 'wl' }, 'Wochenstunden'), hours,
+      h('div', { class: 'wl', style: 'margin-top:10px' }, 'Arbeitstage'), dayChips,
+      h('div', { class: 'wl' }, 'Nettomonatsgehalt in € (optional)'), net,
+      msg);
   }
 
   /** Passwortschutz: sofort sperren, automatische Sperre, Face ID, Passwort ändern */
