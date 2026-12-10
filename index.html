@@ -1526,6 +1526,25 @@ class WorkService {
     return { blocks: rows.length, days: byDay.size, replaced };
   }
 
+  /**
+   * Pausenerkennung rückwirkend für alle gespeicherten Tage (nur entsperrt sind vergangene Tage lesbar).
+   * Hat ein Tag schon eine Pause, bleibt sie unverändert (sonst würde sie doppelt gezählt).
+   * Gibt { days, minutes } zurück: betroffene Tage und insgesamt als Pause erkannte Minuten.
+   */
+  mergeAll() {
+    let days = 0, minutes = 0;
+    for (const key of this.store.keys()) {
+      const w = this.store.getWork(key);
+      if (!w || w.sessions.length < 2) continue;
+      const probe = { sessions: w.sessions.map(x => ({ ...x })), pause: w.pause || 0 };
+      if (!WorkService.mergeBreaks(probe, false).length) continue;       // nichts zu tun: Tag nicht anfassen
+      this._write(key, x => { if (x.pause > 0) x.keepPause = true; });
+      days++;
+      minutes += this.lastMerged.reduce((a, b) => a + b, 0);
+    }
+    return { days, minutes };
+  }
+
   /** Umschalten: läuft ein Block, wird er beendet, sonst beginnt ein neuer */
   toggle(stamp, place) {
     const open = this.findOpen();
@@ -3443,6 +3462,11 @@ class MoreView {
           'Kopfzeile mit „Datum“, „Beginn“, „Ende“ sowie optional „Ort“ (Büro/Homeoffice) und „Pause“ (Minuten). Alternativ „Zeitstempel“ und „Aktion“ (Beginn/Ende) oder eine Spalte „Zeiten“ wie 08:00-12:00, 13:00-17:00. Endet ein Block nach Mitternacht, gehört er zum Tag des Beginns.'),
         h('button', { class: 'btn secondary block', type: 'button',
           onclick: () => Exporter.deliver('arbeitszeiten-vorlage.csv', Exporter.workTemplateCsv(), 'text/csv') }, 'Vorlage (CSV) laden')),
+      h('button', { class: 'btn secondary block', type: 'button', onclick: async () => {
+        const r = this.app.work.mergeAll();
+        await this.app.store.flush();
+        impMsg.textContent = r.days ? `${r.days} ${r.days === 1 ? 'Tag' : 'Tage'} zusammengefasst, ${r.minutes} min als Pause erkannt.` : 'Keine Tage mit Pausenlücken gefunden.';
+      } }, 'Pausen in gespeicherten Tagen erkennen'),
       impInput);
 
     // --- Info & Löschen ---
@@ -3933,7 +3957,7 @@ class App {
     window.scrollTo(0, 0);
     this.recordEnv(); // Standort & Wetter für heute speichern (läuft im Hintergrund der Seite)
     this.syncInbox(); // neue Stempel/Schnell-Einträge aus dem Briefkasten abholen
-    setTimeout(() => this.resolveFreeDays(), 1200);   // Soll-Einrichtung bzw. Nachfrage nach freien Tagen
+    setTimeout(() => { this.mergeOldPauses(); this.resolveFreeDays(); }, 1200);   // Pausen in alten Tagen, Soll-Einrichtung, Nachfrage nach freien Tagen
   }
 
   /** Sperren: speichern, vergangene Tage aus Speicher und Anzeige entfernen; der heutige Tag bleibt offen */
@@ -4177,6 +4201,19 @@ class App {
           h('button', { class: 'btn secondary block', type: 'button', style: 'margin-top:8px', onclick: close }, 'Später fragen')));
       document.body.append(overlay);
     });
+  }
+
+  /** Einmalig nach dem Entsperren: Pausen (Mittagslücken) auch in bereits gespeicherten Tagen erkennen */
+  async mergeOldPauses() {
+    const FLAG = 'tagebuch.pauseMerged';
+    try { if (!this.vault.unlocked || localStorage.getItem(FLAG)) return; } catch (e) { return; }
+    const r = this.work.mergeAll();
+    await this.store.flush();
+    try { localStorage.setItem(FLAG, '1'); } catch (e) { /* egal */ }
+    if (r.days) {
+      this.toast(`Pausen erkannt: ${r.days} ${r.days === 1 ? 'Tag' : 'Tage'} zusammengefasst (${r.minutes} min Pause)`, 7000);
+      if (this.tab !== 'day') this.render();
+    }
   }
 
   /** Vorgemerkte Aktionen der Vorversion (Warteschlange) einmalig übernehmen */
