@@ -2828,8 +2828,14 @@ class DayView {
         `● Läuft seit ${WorkTime.timeOf(running.s.s)}${where} · ${WorkTime.fmtDur(WorkTime.minutes(running.s.s, now))} h`));
     }
 
+    // Eingabefelder (Zeitblöcke, Pause, "Zeit eintragen") stehen im Aufklapp-Menü; der Zustand bleibt beim Neuaufbau erhalten
+    const edit = [];
+    if (work && work.sessions.length) {
+      parts.push(h('div', { class: 'hint', style: 'margin-bottom:12px' },
+        work.sessions.map(s => `${WorkTime.timeOf(s.s)}–${s.e ? WorkTime.timeOf(s.e) : '?'}${s.o ? ` ${WORK_PLACES[s.o]}` : ''}`).join(' · ')));
+    }
     if (work) {
-      work.sessions.forEach((s, i) => parts.push(this.buildWorkRow(key, s, i, now)));
+      work.sessions.forEach((s, i) => edit.push(this.buildWorkRow(key, s, i, now)));
       const pauseIn = h('input', {
         type: 'number', inputmode: 'numeric', min: '0', max: '720', step: '5',
         value: String(work.pause || 0), 'aria-label': 'Pause in Minuten',
@@ -2838,7 +2844,7 @@ class DayView {
         svc.setPause(key, pauseIn.value);
         this.fillWorkTotal();
       });
-      parts.push(h('div', { class: 'pauserow' }, h('span', {}, 'Pause (Minuten)'), pauseIn));
+      edit.push(h('div', { class: 'pauserow' }, h('span', {}, 'Pause (Minuten)'), pauseIn));
     } else {
       parts.push(h('div', { class: 'hint', style: 'margin-bottom:12px' }, 'Noch keine Arbeitszeit an diesem Tag.'));
     }
@@ -2852,11 +2858,14 @@ class DayView {
           onclick: () => this.workAction(() => svc.start(WorkTime.stamp(), pk)) }, `Starten · ${pl}`)));
       }
     }
-    parts.push(h('button', { class: 'btn secondary block', type: 'button', onclick: () => {
+    edit.push(h('button', { class: 'btn secondary block', type: 'button', onclick: () => {
       const d = svc.defaultTimes();
+      this.workOpen = true;
       svc.addSession(key, d.start, d.end);
       this.afterWorkChange();
     } }, 'Zeit eintragen'));
+    parts.push(h('details', { class: 'dd', open: !!this.workOpen, ontoggle: e => { this.workOpen = e.target.open; } },
+      h('summary', {}, 'Zeiten bearbeiten'), h('div', { class: 'ddbody' }, edit)));
 
     this.workBox.replaceChildren(h('div', { class: 'card' }, parts));
   }
