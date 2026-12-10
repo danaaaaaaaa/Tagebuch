@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -92,7 +92,7 @@ button:active { transform: scale(.97); }
 .s { color: var(--muted); font-size: 13px; }
 
 /* Formularfelder (16px verhindert Zoomen auf dem iPhone) */
-input[type=text], input[type=search], input[type=password], input[type=time], input[type=number], select, textarea {
+input[type=text], input[type=search], input[type=password], input[type=time], input[type=number], input[type=date], select, textarea {
   width: 100%; font: inherit; font-size: 16px; padding: 12px 14px;
   border: 1.5px solid transparent; border-radius: 14px;
   background: var(--none); color: var(--text); outline: none; transition: border-color .15s, background .15s;
@@ -335,7 +335,7 @@ textarea { min-height: 150px; resize: vertical; }
 .issue.warn { color: #b7791f; }
 .termbtn { background: none; border: 0; padding: 0; text-align: left; color: inherit; flex: 1; }
 .freerow { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.placesel { width: auto; padding: 7px 12px; font-size: 14px; border-radius: 12px; }
+.placesel { width: auto; padding: 7px 12px; font-size: 16px; border-radius: 12px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .bar .lbl.short { width: 28px; }
 
@@ -369,6 +369,17 @@ textarea { min-height: 150px; resize: vertical; }
 .err { color: var(--danger); font-size: 14px; font-weight: 600; min-height: 22px; margin-bottom: 8px; }
 .modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .45); }
 .modalcard { width: 100%; max-width: 360px; margin: 0; }
+
+/* Kein versehentliches Zoomen: Doppeltipp-Zoom aus, Schriften in Eingabefeldern mind. 16 px */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+
+/* Ganze Karten als Aufklapp-Menü (Seite "Mehr") */
+.ddcard > summary { list-style: none; cursor: pointer; font-weight: 700; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
+.ddcard > summary::-webkit-details-marker { display: none; }
+.ddcard > summary::after { content: '▾'; color: var(--muted); }
+.ddcard[open] > summary { margin-bottom: 12px; }
+.ddcard[open] > summary::after { content: '▴'; }
+.ddcard .infohead .cardhead { justify-content: flex-end; }
 
 /* Info-Symbol (i) und Aufklapp-Menüs */
 .infohead { margin-bottom: 12px; }
@@ -2831,7 +2842,9 @@ class DayView {
       this.input, h('button', { class: 'btn', type: 'submit', 'aria-label': 'Hinzufügen' }, icon('plus')));
     const eventCard = h('div', { class: 'card' },
       h('div', { class: 'cardhead' }, h('h2', {}, 'Ereignisse & Termine'), this.editBtn),
-      this.eventList, form, this.chipWrap);
+      this.eventList,
+      h('details', { class: 'dd', open: !!this.addOpen, ontoggle: e => { this.addOpen = e.target.open; } },
+        h('summary', {}, 'Ereignis hinzufügen'), h('div', { class: 'ddbody' }, form, this.chipWrap)));
 
     // Notiz
     const note = h('textarea', { placeholder: 'Was ist passiert? Gedanken, Notizen …' });
@@ -2841,7 +2854,10 @@ class DayView {
       this.store.setNote(key, note.value);
       if (had !== this.store.has(key)) this.renderCalendar(); // Kalender nur aktualisieren, wenn sich der Tagesstatus ändert
     });
-    const noteCard = h('div', { class: 'card' }, h('h2', {}, 'Notiz'), note);
+    const snippet = note.value.trim().replace(/\s+/g, ' ');
+    const noteCard = h('div', { class: 'card' },
+      h('details', { class: 'ddcard', open: !!this.noteOpen, ontoggle: e => { this.noteOpen = e.target.open; } },
+        h('summary', {}, snippet ? `Notiz · ${snippet.length > 28 ? `${snippet.slice(0, 28)}…` : snippet}` : 'Notiz'), note));
 
     this.envBox = h('div');
     this.workBox = h('div');
@@ -3538,8 +3554,19 @@ class MoreView {
 
     // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
     const open = this.app.vault.unlocked;
-    mount(container, h('h1', {}, 'Mehr'), this.buildSecurityCard(), this.buildEnvCard(), this.buildInboxCard(),
-      open ? [sollCard, exportCard, importCard, backupCard, infoCard] : null);
+    const cards = [this.buildSecurityCard(), this.buildEnvCard(), this.buildInboxCard(), ...(open ? [sollCard, exportCard, importCard, backupCard, infoCard] : [])];
+    mount(container, h('h1', {}, 'Mehr'), cards.map(c => this.foldCard(c)));
+  }
+
+  /** Karte in ein Aufklapp-Menü verwandeln: Überschrift wird zur Kopfzeile, der Rest klappt auf (Zustand bleibt erhalten) */
+  foldCard(card) {
+    const heading = card.querySelector('h2');
+    const title = heading ? heading.textContent : 'Mehr';
+    if (heading) heading.hidden = true;                    // steht schon in der Kopfzeile des Menüs
+    const openSet = this.app.openCards || (this.app.openCards = new Set());
+    return h('details', { class: 'card ddcard', open: openSet.has(title),
+      ontoggle: e => { if (e.target.open) openSet.add(title); else openSet.delete(title); } },
+      h('summary', {}, title), [...card.childNodes]);
   }
 
   /** Einstellungen für Soll-Wochenarbeitszeit, Arbeitstage und Nettomonatsgehalt */
@@ -4003,6 +4030,10 @@ class App {
     else this.lockScreen.show('setup');           // erstes Passwort festlegen
     this.toast(messages.join('\n'), 7000);
     if (this.vault.exists()) this.resolvePendingEnds();
+
+    // Pinch-Zoom und Doppeltipp-Zoom verhindern (Safari ignoriert user-scalable=no)
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
     // Automatisch sperren, wenn die App länger im Hintergrund war; beim Verlassen speichern
     document.addEventListener('visibilitychange', () => {
