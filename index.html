@@ -2861,7 +2861,7 @@ class DayView {
 
     this.envBox = h('div');
     this.workBox = h('div');
-    this.dayBox.replaceChildren(...[head, this.envBox, moodCard, eventCard, this.workBox, noteCard, this.buildRecall()].filter(Boolean));
+    this.dayBox.replaceChildren(...[head, this.envBox, moodCard, eventCard, noteCard, this.workBox, this.buildRecall()].filter(Boolean));
     this.refreshMood();
     this.refreshEvents();
     this.refreshEnv();
