@@ -333,6 +333,7 @@ textarea { min-height: 150px; resize: vertical; }
 .issue { font-size: 13px; margin-top: 6px; color: var(--muted); }
 .issue.error { color: var(--danger); font-weight: 600; }
 .issue.warn { color: #b7791f; }
+.termbtn { background: none; border: 0; padding: 0; text-align: left; color: inherit; flex: 1; }
 .freerow { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .placesel { width: auto; padding: 7px 12px; font-size: 14px; border-radius: 12px; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
@@ -1752,15 +1753,22 @@ const FREE_TYPES = { urlaub: 'Urlaub', feiertag: 'Feiertag', krank: 'Krank', fre
 class SollTarget {
   static KEY = 'tagebuch.soll';
 
-  /** Gespeicherte Einstellung: { hours: Wochenstunden, days: [Wochentage 0=So..6=Sa], net: Nettomonatsgehalt } */
+  /**
+   * Gespeicherte Einstellung. Die Arbeitsbedingungen stehen in terms (aufsteigend nach "gilt ab"):
+   * { from: "JJJJ-MM-TT" ("" = von Anfang an), hours: Wochenstunden, days: [Wochentage 0=So..6=Sa], net: Nettomonatsgehalt }.
+   * hours/days/net sind nur die Arbeitskopie für die Eingabemasken (Werte der heute gültigen Bedingungen).
+   */
   static load() {
-    const d = { hours: 0, days: [1, 2, 3, 4, 5], net: 0, free: [], state: '', since: '', asked: false, ignored: [] };
+    const d = { terms: [], hours: 0, days: [1, 2, 3, 4, 5], net: 0, free: [], state: '', since: '', asked: false, ignored: [] };
     try {
       const v = JSON.parse(localStorage.getItem(SollTarget.KEY) || 'null');
       if (v) {
-        if (v.hours > 0 && v.hours <= 80) d.hours = Number(v.hours);
-        if (Array.isArray(v.days) && v.days.length) d.days = v.days.filter(x => x >= 0 && x <= 6);
-        if (v.net > 0) d.net = Number(v.net);
+        // ältere Version: genau eine Einstellung ohne Datum -> gilt von Anfang an
+        const raw = Array.isArray(v.terms) ? v.terms : (v.hours > 0 ? [{ from: '', hours: v.hours, days: v.days, net: v.net }] : []);
+        d.terms = raw.filter(x => x && (x.from === '' || /^\d{4}-\d{2}-\d{2}$/.test(x.from)) && x.hours > 0 && x.hours <= 80
+          && Array.isArray(x.days) && x.days.some(y => y >= 0 && y <= 6))
+          .map(x => ({ from: x.from, hours: Number(x.hours), days: x.days.filter(y => y >= 0 && y <= 6), net: x.net > 0 ? Number(x.net) : 0 }))
+          .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
         if (v.state in GERMAN_STATES) d.state = v.state;
         if (/^\d{4}-\d{2}-\d{2}$/.test(v.since)) d.since = v.since;
         d.asked = !!v.asked;
@@ -1769,16 +1777,34 @@ class SollTarget {
         if (Array.isArray(v.free)) d.free = v.free.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.f) && /^\d{4}-\d{2}-\d{2}$/.test(x.t) && x.f <= x.t && FREE_TYPES[x.k]);
       }
     } catch (e) { /* Standardwerte */ }
+    const cur = SollTarget.termIn(d.terms, DateUtil.today());
+    if (cur) { d.hours = cur.hours; d.days = [...cur.days]; d.net = cur.net; }
     return d;
   }
+
+  /** Bedingungen, die an einem Tag gelten: die jüngste mit "gilt ab" bis dahin; davor gelten die ältesten */
+  static termIn(terms, key) {
+    let t = null;
+    for (const x of terms) if (x.from <= key) t = x;
+    return t || terms[0] || null;
+  }
+  /** Neue Bedingungen eintragen; gleiches "gilt ab" ersetzt die bisherigen */
+  static upsertTerm(cfg, term) {
+    cfg.terms = [...cfg.terms.filter(x => x.from !== term.from), term]
+      .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  }
   static save(cfg) {
-    if (cfg.hours > 0 && !cfg.since) cfg.since = DateUtil.today();     // ab hier wird nach fehlenden Tagen gefragt
+    if (cfg.terms.length && !cfg.since) cfg.since = DateUtil.today();     // ab hier wird nach fehlenden Tagen gefragt
     try { localStorage.setItem(SollTarget.KEY, JSON.stringify(cfg)); } catch (e) { /* ignorieren */ }
   }
 
   constructor(cfg, store) { this.cfg = cfg; this.store = store; }
 
-  get active() { return this.cfg.hours > 0 && this.cfg.days.length > 0; }
+  get active() { return this.cfg.terms.length > 0; }
+  /** Bedingungen für einen Tag */
+  term(key) { return SollTarget.termIn(this.cfg.terms, key); }
+  /** Gibt es irgendwo ein Nettogehalt? */
+  hasNet() { return this.cfg.terms.some(x => x.net > 0); }
 
   /** Liegt der Tag in einem freien Zeitraum (Urlaub, Feiertag, krank …)? */
   isFree(key) { return this.cfg.free.some(x => key >= x.f && key <= x.t) || !!Holidays.name(key, this.cfg.state); }
@@ -1820,8 +1846,23 @@ class SollTarget {
 
   /** Soll-Minuten eines Tages (0 an freien Wochentagen und in freien Zeiträumen) */
   soll(key) {
-    if (this.isFree(key)) return 0;
-    return this.cfg.days.includes(DateUtil.fromKey(key).getDay()) ? Math.round(this.cfg.hours * 60 / this.cfg.days.length) : 0;
+    const t = this.term(key);
+    if (!t || this.isFree(key)) return 0;
+    return t.days.includes(DateUtil.fromKey(key).getDay()) ? Math.round(t.hours * 60 / t.days.length) : 0;
+  }
+
+  /** Soll-Minuten eines ganzen Monats unter bestimmten Bedingungen (Grundlage für den Gehaltsanteil je Tag) */
+  monthSoll(term, key) {
+    const m = key.slice(0, 7), id = `${term.from}|${m}`;
+    this._ms = this._ms || {};
+    if (this._ms[id] === undefined) {
+      let sum = 0;
+      for (let k = `${m}-01`; k <= SollTarget.monthEnd(`${m}-01`); k = DateUtil.addDays(k, 1)) {
+        if (term.days.includes(DateUtil.fromKey(k).getDay()) && !this.isFree(k)) sum += Math.round(term.hours * 60 / term.days.length);
+      }
+      this._ms[id] = sum;
+    }
+    return this._ms[id];
   }
   /** Ist-Minuten eines Tages (Blöcke minus Pause) */
   ist(key) { return WorkService.net(this.store.getWork(key)); }
@@ -1836,26 +1877,31 @@ class SollTarget {
    * der heutige Tag zählt erst, wenn er Arbeitszeit hat (sonst wäre das Soll schon abgezogen).
    */
   period(from, to, today = DateUtil.today()) {
-    let soll = 0, ist = 0, sollFull = 0, freeDays = 0;
+    let soll = 0, ist = 0, sollFull = 0, freeDays = 0, earned = 0;
     for (let k = from; k <= to; k = DateUtil.addDays(k, 1)) {
       const s = this.soll(k);
-      if (!s && this.isFree(k) && this.cfg.days.includes(DateUtil.fromKey(k).getDay())) freeDays++;
+      const tm = this.term(k);
+      if (!s && tm && this.isFree(k) && tm.days.includes(DateUtil.fromKey(k).getDay())) freeDays++;
       sollFull += s;
       if (k > today) continue;
       const i = this.ist(k);
       ist += i;
-      if (k < today || i > 0) soll += s;
+      if (k < today || i > 0) {
+        soll += s;
+        // anteiliges Nettogehalt dieses Tages nach den damals gültigen Bedingungen (Gehaltssprünge!)
+        if (s && tm.net > 0) earned += tm.net * s / this.monthSoll(tm, k);
+      }
     }
     const r = { soll, ist, diff: ist - soll, sollFull, freeDays };
     // Nettostundenlohn: anteiliges Gehalt (bis heute) geteilt durch tatsächliche Stunden
-    if (this.cfg.net > 0 && sollFull > 0) {
-      r.istRate = ist > 0 ? (this.cfg.net * soll / sollFull) / (ist / 60) : null;
-    }
+    if (this.hasNet()) r.istRate = ist > 0 && earned > 0 ? earned / (ist / 60) : null;
     return r;
   }
 
-  /** Nettostundenlohn laut Vertrag: Monatsgehalt / (Wochenstunden × 52 / 12) */
-  sollRate() { return this.cfg.net > 0 && this.active ? this.cfg.net / (this.cfg.hours * 52 / 12) : null; }
+  /** Nettostundenlohn laut Vertrag je Bedingungen (neueste zuerst): Monatsgehalt / (Wochenstunden × 52 / 12) */
+  sollRates() {
+    return this.cfg.terms.filter(x => x.net > 0).map(x => ({ from: x.from, hours: x.hours, net: x.net, rate: x.net / (x.hours * 52 / 12) })).reverse();
+  }
 
   /** Monate mit Arbeitszeit (neueste zuerst, höchstens n), jeweils als Monatsanfang "JJJJ-MM-01" */
   months(n = 6) {
@@ -3244,13 +3290,19 @@ class StatsView {
     for (const m of t.months()) {
       const r = t.period(m, SollTarget.monthEnd(m));
       total += r.diff;
-      card.append(row(`${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`, r, t.cfg.net > 0));
+      card.append(row(`${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`, r, t.hasNet()));
     }
     card.append(h('div', { class: 'kv' }, h('span', {}, 'Summe der angezeigten Monate'), diff(total)));
 
-    const sr = t.sollRate();
-    if (sr) card.append(h('h2', { style: 'margin-top:18px' }, 'Nettostundenlohn'),
-      h('div', { class: 'kv' }, h('span', {}, 'Soll (laut Wochenstunden)'), h('b', {}, eur(sr))),
+    const rates = t.sollRates();
+    if (rates.length) card.append(h('h2', { style: 'margin-top:18px' }, 'Nettostundenlohn (Soll)'),
+      ...rates.map((x, i) => {
+        const prev = rates[i + 1];
+        const change = prev ? ` · ${x.rate >= prev.rate ? '+' : '−'}${Math.abs((x.rate / prev.rate - 1) * 100).toFixed(1).replace('.', ',')} %` : '';
+        return h('div', { class: 'kv' },
+          h('span', {}, x.from ? `Ab ${DateUtil.short(x.from)}` : 'Seit Beginn', h('div', { class: 'hint' }, `${String(x.hours).replace('.', ',')} h/Woche · ${x.net.toLocaleString('de-DE')} € netto${change}`)),
+          h('b', {}, eur(x.rate)));
+      }),
       h('div', { class: 'hint', style: 'margin-top:8px' }, 'Ist = anteiliges Nettogehalt geteilt durch die tatsächlich geleisteten Stunden (nach Pause). Mehrarbeit senkt den Stundenlohn. Freie Tage (unter „Mehr“ eintragbar) senken das Soll.'));
     else card.append(h('div', { class: 'hint', style: 'margin-top:10px' }, 'Für den Stundenlohn unter „Mehr“ ein Nettomonatsgehalt eintragen. Urlaub und Feiertage lassen sich unter „Mehr“ als freie Tage eintragen.'));
     return card;
@@ -3497,16 +3549,35 @@ class MoreView {
     const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
     const hours = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'z. B. 38,5', value: cfg.hours ? String(cfg.hours).replace('.', ',') : '' });
     const net = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'z. B. 2800', value: cfg.net ? String(cfg.net).replace('.', ',') : '' });
+    // "Gilt ab": Datum, ab dem die Bedingungen gelten (leer beim ersten Eintrag = von Anfang an)
+    const validFrom = h('input', { type: 'date', value: cfg.terms.length ? DateUtil.today() : '', 'aria-label': 'Gilt ab' });
+    const termList = h('div', {});
+    const dayChips = SollTarget.dayChips(cfg, () => {});
+    const days = d => [1, 2, 3, 4, 5, 6, 0].filter(x => d.includes(x)).map(x => WEEKDAYS_SHORT[x]).join(' ');
+    const drawTerms = () => termList.replaceChildren(...[...cfg.terms].reverse().map(x => h('div', { class: 'kv' },
+      h('button', { class: 'termbtn', type: 'button', 'aria-label': 'In die Eingabe laden', onclick: () => {
+        hours.value = String(x.hours).replace('.', ','); net.value = x.net ? String(x.net).replace('.', ',') : '';
+        validFrom.value = x.from; cfg.days = [...x.days]; dayChips.replaceWith(SollTarget.dayChips(cfg, () => {}));
+        msg.textContent = 'Werte geladen – Datum anpassen oder speichern, um sie zu ändern.';
+      } }, h('b', {}, x.from ? `Ab ${DateUtil.short(x.from)}` : 'Seit Beginn'),
+        h('div', { class: 'hint' }, `${String(x.hours).replace('.', ',')} h/Woche · ${days(x.days)}${x.net ? ` · ${x.net.toLocaleString('de-DE')} € netto` : ''}`)),
+      h('button', { class: 'ibtn del', type: 'button', 'aria-label': 'Entfernen', onclick: () => {
+        cfg.terms = cfg.terms.filter(y => y !== x); SollTarget.save(cfg); drawTerms(); msg.textContent = 'Entfernt.';
+      } }, '×'))));
     const save = () => {
       const hrs = num(hours.value);
-      if (hrs > 80) { msg.textContent = 'Wochenstunden bitte zwischen 0 und 80.'; return; }
-      if (hrs && !cfg.days.length) { msg.textContent = 'Bitte mindestens einen Arbeitstag wählen.'; return; }
-      cfg.hours = hrs; cfg.net = num(net.value); cfg.state = stateSel.value; cfg.asked = true;
+      if (!(hrs > 0 && hrs <= 80)) { msg.textContent = 'Wochenstunden bitte zwischen 0 und 80 eingeben.'; return; }
+      if (!cfg.days.length) { msg.textContent = 'Bitte mindestens einen Arbeitstag wählen.'; return; }
+      if (cfg.terms.length && !validFrom.value) { msg.textContent = 'Bitte angeben, ab wann die Bedingungen gelten.'; return; }
+      SollTarget.upsertTerm(cfg, { from: validFrom.value, hours: hrs, days: [...cfg.days], net: num(net.value) });
+      cfg.asked = true;
       SollTarget.save(cfg);
-      msg.textContent = hrs ? 'Gespeichert.' : 'Soll-Vergleich ist aus (keine Wochenstunden).';
+      drawTerms();
+      msg.textContent = 'Gespeichert.';
     };
-    const dayChips = SollTarget.dayChips(cfg, () => save());
-    const stateSel = h('select', { onchange: () => save() }, Object.entries(GERMAN_STATES).map(([k, n]) => h('option', Object.assign({ value: k }, cfg.state === k ? { selected: true } : {}), n)));
+    const stateSel = h('select', { onchange: () => { cfg.state = stateSel.value; cfg.asked = true; SollTarget.save(cfg); msg.textContent = 'Gespeichert.'; } },
+      Object.entries(GERMAN_STATES).map(([k, n]) => h('option', Object.assign({ value: k }, cfg.state === k ? { selected: true } : {}), n)));
+    drawTerms();
 
     // --- Freie Tage und Zeiträume (Urlaub, Feiertag, krank …) ---
     const today = DateUtil.today();
@@ -3541,14 +3612,16 @@ class MoreView {
       h('div', { class: 'wl', style: 'margin-top:8px' }, 'Art'), kind,
       h('button', { class: 'btn secondary block', type: 'button', style: 'margin-top:10px', onclick: addFree }, 'Eintragen'),
       freeMsg, freeList);
-    hours.addEventListener('change', save); net.addEventListener('change', save);
     return h('div', { class: 'card' },
-      infoHead('Soll-Arbeitszeit', 'Die Wochenstunden verteilen sich gleichmäßig auf die Arbeitstage; gesetzliche Feiertage des Bundeslands zählen automatisch als frei. Daraus entsteht in der Statistik der Soll-Ist-Vergleich. Mit dem Nettomonatsgehalt berechnet die App Soll- und Ist-Stundenlohn. Die Angaben bleiben nur auf diesem Gerät.'),
-      h('div', { class: 'wl' }, 'Wochenstunden'), hours,
+      infoHead('Soll-Arbeitszeit', 'Die Wochenstunden verteilen sich gleichmäßig auf die Arbeitstage; gesetzliche Feiertage des Bundeslands zählen automatisch als frei. Daraus entsteht in der Statistik der Soll-Ist-Vergleich. Mit dem Nettomonatsgehalt berechnet die App Soll- und Ist-Stundenlohn. Ändern sich Stunden, Arbeitstage oder Gehalt, trage die neuen Werte mit „Gilt ab“ ein: Frühere Tage werden weiter mit den alten Bedingungen gerechnet. Die Angaben bleiben nur auf diesem Gerät.'),
+      h('div', { class: 'wl' }, 'Gilt ab'), validFrom,
+      h('div', { class: 'wl', style: 'margin-top:10px' }, 'Wochenstunden'), hours,
       h('div', { class: 'wl', style: 'margin-top:10px' }, 'Arbeitstage'), dayChips,
-      h('div', { class: 'wl' }, 'Bundesland (für gesetzliche Feiertage)'), stateSel,
-      h('div', { class: 'wl', style: 'margin-top:10px' }, 'Nettomonatsgehalt in € (optional)'), net,
-      msg, freeBox);
+      h('div', { class: 'wl' }, 'Nettomonatsgehalt in € (optional)'), net,
+      h('button', { class: 'btn block', type: 'button', style: 'margin-top:12px', onclick: save }, 'Speichern'),
+      msg, termList,
+      h('div', { class: 'wl', style: 'margin:12px 0 4px' }, 'Bundesland (für gesetzliche Feiertage)'), stateSel,
+      h('div', { style: 'height:12px' }), freeBox);
   }
 
   /** Passwortschutz: sofort sperren, automatische Sperre, Face ID, Passwort ändern */
@@ -4174,7 +4247,8 @@ class App {
             const n = parseFloat(hours.value.replace(',', '.'));
             if (!(n > 0 && n <= 80)) { msg.textContent = 'Bitte Wochenstunden zwischen 0 und 80 eingeben.'; return; }
             if (!cfg.days.length) { msg.textContent = 'Bitte mindestens einen Arbeitstag wählen.'; return; }
-            cfg.hours = n; cfg.state = stateSel.value; cfg.asked = true;
+            SollTarget.upsertTerm(cfg, { from: '', hours: n, days: [...cfg.days], net: 0 });
+            cfg.state = stateSel.value; cfg.asked = true;
             SollTarget.save(cfg); close();
           } }, 'Speichern'),
           h('button', { class: 'btn secondary block', type: 'button', onclick: () => { cfg.asked = true; SollTarget.save(cfg); close(); } }, 'Nicht jetzt')));
