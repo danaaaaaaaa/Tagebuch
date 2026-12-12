@@ -2735,6 +2735,8 @@ class DayView {
     this.calOpen = true;     // Kalender aufgeklappt?
     this.editMode = false;   // Ereignisse bearbeiten/sortieren?
     this.editing = null;     // Index des Ereignisses, das gerade umbenannt wird
+    this.addOpen = true;     // Ereignis-Eingabe standardmäßig offen (schnelles Eintragen)
+    this.noteOpen = true;    // Notiz-Eingabe standardmäßig offen
   }
   get store() { return this.app.store; }
   get key() { return this.app.currentDate; }
