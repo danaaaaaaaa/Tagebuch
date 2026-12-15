@@ -500,6 +500,8 @@ const WORK_DEBOUNCE_MS = 30 * 1000;
 const PENDING_ENDS_KEY = 'tagebuch.pendingEnds';
 /** Ein Beginn ohne Ende gilt nach so vielen Stunden als vergessen (Nachtschichten bleiben möglich) */
 const WORK_MAX_OPEN_HOURS = 16;
+const WORK_DEFAULT_PAUSE_MIN = 45;      // Standardpause an Arbeitstagen mit mehr als WORK_DEFAULT_PAUSE_AFTER_MIN
+const WORK_DEFAULT_PAUSE_AFTER_MIN = 360;
 const WORK_MERGE_MAX_GAP_MIN = 120;   // Lücke zwischen zwei Blöcken desselben Tages, die noch als Pause (z. B. Mittag) gilt
 
 /** Icon-Pfade (24x24, Linienstil) */
@@ -799,6 +801,10 @@ class DiaryStore {
         sessions: [...sessions.values()].sort((p, q) => (p.s < q.s ? -1 : p.s > q.s ? 1 : 0)),
         pause: Math.max((a.work && a.work.pause) || 0, (b.work && b.work.pause) || 0),
       };
+      const side = x => x.work && x.work.pause > 0 ? !!x.work.pauseAuto : true;     // Seite ohne Pause stört nicht
+      const manual = !!((a.work && a.work.pauseManual) || (b.work && b.work.pauseManual));
+      if (manual) out.work.pauseManual = true;
+      else if (out.work.pause > 0 && side(a) && side(b)) out.work.pauseAuto = true;
     }
     return out;
   }
@@ -1059,7 +1065,10 @@ class DiaryStore {
     if (!sessions.length) return null;
     sessions.sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : 0));
     const pause = Number.isInteger(work.pause) && work.pause > 0 ? Math.min(work.pause, 720) : 0;
-    return { sessions, pause };
+    const out = { sessions, pause };
+    if (pause > 0 && work.pauseAuto === true) out.pauseAuto = true;
+    if (work.pauseManual === true) out.pauseManual = true;
+    return out;
   }
 
   /** Backup einspielen (bestehende Tage werden überschrieben); gibt Anzahl importierter Tage zurück */
@@ -1442,11 +1451,46 @@ class WorkService {
   _write(key, mutate, sort = true, merge = true) {
     const cur = this.store.getWork(key);
     const work = { sessions: cur ? cur.sessions.map(s => ({ ...s })) : [], pause: cur ? cur.pause || 0 : 0 };
+    if (cur && cur.pauseManual) work.pauseManual = true;
+    if (cur && cur.pauseAuto) work.pause = 0;     // Standardpause wird unten neu berechnet; Lücken-Pausen addieren sich auf 0
     mutate(work);
     if (sort) work.sessions.sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : 0));
     this.lastMerged = merge ? WorkService.mergeBreaks(work, !work.keepPause) : [];
     delete work.keepPause;
+    WorkService.applyDefaultPause(work);
     this.store.update(key, { work });
+  }
+
+  /**
+   * Standardpause: Arbeitstage mit mehr als 6 h (abgeschlossene Blöcke, brutto) bekommen 45 min Pause,
+   * außer die Pause wurde selbst eingetragen (Feld „Pause“) oder aus einer Lücke zwischen zwei Blöcken
+   * erkannt (beides: pause > 0 ohne pauseAuto, oder pauseManual). Die Standardpause ist mit pauseAuto
+   * markiert und passt sich an, wenn sich die Zeiten ändern. Gibt true zurück, wenn sich etwas geändert hat.
+   */
+  static applyDefaultPause(work) {
+    if (work.pauseManual) { delete work.pauseAuto; return false; }
+    const before = work.pause || 0;
+    if (before > 0 && !work.pauseAuto) return false;
+    let gross = 0;
+    for (const s of work.sessions) if (s.e) gross += Math.max(0, WorkTime.minutes(s.s, s.e));
+    const want = gross > WORK_DEFAULT_PAUSE_AFTER_MIN ? WORK_DEFAULT_PAUSE_MIN : 0;
+    work.pause = want;
+    if (want) work.pauseAuto = true; else delete work.pauseAuto;
+    return want !== before || !!work.pauseAuto !== !!before;
+  }
+
+  /** Standardpause rückwirkend für alle gespeicherten Tage; gibt die Anzahl geänderter Tage zurück */
+  defaultAll() {
+    let days = 0;
+    for (const key of this.store.keys()) {
+      const w = this.store.getWork(key);
+      if (!w) continue;
+      const probe = { ...w, sessions: w.sessions.map(x => ({ ...x })) };
+      if (!WorkService.applyDefaultPause(probe)) continue;
+      this._write(key, () => {}, false, false);
+      days++;
+    }
+    return days;
   }
 
   /**
@@ -1597,7 +1641,7 @@ class WorkService {
   removeSession(key, index) { this._write(key, w => { w.sessions.splice(index, 1); }, false, false); }
   setPause(key, minutes) {
     const m = Math.max(0, Math.min(720, Math.round(Number(minutes) || 0)));
-    this._write(key, w => { w.pause = m; }, false, false);
+    this._write(key, w => { w.pause = m; w.pauseManual = true; delete w.pauseAuto; }, false, false);
   }
   /** Vorschlag für neue Zeitblöcke: Zeiten des zuletzt erfassten Blocks (kürzere als 30 Min. zählen nicht), sonst 08:00–16:00 */
   defaultTimes() {
@@ -3543,8 +3587,12 @@ class MoreView {
           onclick: () => Exporter.deliver('arbeitszeiten-vorlage.csv', Exporter.workTemplateCsv(), 'text/csv') }, 'Vorlage (CSV) laden')),
       h('button', { class: 'btn secondary block', type: 'button', onclick: async () => {
         const r = this.app.work.mergeAll();
+        const d = this.app.work.defaultAll();
         await this.app.store.flush();
-        impMsg.textContent = r.days ? `${r.days} ${r.days === 1 ? 'Tag' : 'Tage'} zusammengefasst, ${r.minutes} min als Pause erkannt.` : 'Keine Tage mit Pausenlücken gefunden.';
+        const parts = [];
+        if (r.days) parts.push(`${r.days} ${r.days === 1 ? 'Tag' : 'Tage'} zusammengefasst, ${r.minutes} min als Pause erkannt`);
+        if (d) parts.push(`Standardpause in ${d} ${d === 1 ? 'Tag' : 'Tagen'} ergänzt`);
+        impMsg.textContent = parts.length ? parts.join('; ') + '.' : 'Keine Tage mit Pausenlücken gefunden.';
       } }, 'Pausen in gespeicherten Tagen erkennen'),
       impInput);
 
@@ -4322,12 +4370,23 @@ class App {
   /** Einmalig nach dem Entsperren: Pausen (Mittagslücken) auch in bereits gespeicherten Tagen erkennen */
   async mergeOldPauses() {
     const FLAG = 'tagebuch.pauseMerged';
-    try { if (!this.vault.unlocked || localStorage.getItem(FLAG)) return; } catch (e) { return; }
-    const r = this.work.mergeAll();
+    const FLAG2 = 'tagebuch.pauseDefault';
+    let todo1, todo2;
+    try { if (!this.vault.unlocked) return; todo1 = !localStorage.getItem(FLAG); todo2 = !localStorage.getItem(FLAG2); } catch (e) { return; }
+    if (!todo1 && !todo2) return;
+    const msgs = [];
+    if (todo1) {                                   // zuerst Lücken zusammenfassen, dann Standardpause für den Rest
+      const r = this.work.mergeAll();
+      if (r.days) msgs.push(`Pausen erkannt: ${r.days} ${r.days === 1 ? 'Tag' : 'Tage'} zusammengefasst (${r.minutes} min)`);
+    }
+    if (todo2) {
+      const n = this.work.defaultAll();
+      if (n) msgs.push(`Standardpause (${WORK_DEFAULT_PAUSE_MIN} min) in ${n} ${n === 1 ? 'Tag' : 'Tagen'} ergänzt`);
+    }
     await this.store.flush();
-    try { localStorage.setItem(FLAG, '1'); } catch (e) { /* egal */ }
-    if (r.days) {
-      this.toast(`Pausen erkannt: ${r.days} ${r.days === 1 ? 'Tag' : 'Tage'} zusammengefasst (${r.minutes} min Pause)`, 7000);
+    try { localStorage.setItem(FLAG, '1'); localStorage.setItem(FLAG2, '1'); } catch (e) { /* egal */ }
+    if (msgs.length) {
+      this.toast(msgs.join(' · '), 7000);
       if (this.tab !== 'day') this.render();
     }
   }
