@@ -89,6 +89,12 @@ button:active { transform: scale(.97); }
   border-radius: 16px; padding: 16px; margin-bottom: 12px;
 }
 .hint { color: var(--muted); font-size: 14px; }
+.wtable { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.wtable th, .wtable td { padding: 7px 4px; text-align: right; border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); white-space: nowrap; }
+.wtable th:first-child, .wtable td:first-child { text-align: left; }
+.wtable th { color: var(--muted); font-weight: 600; font-size: 13px; }
+.wtable tfoot td { font-weight: 700; border-bottom: 0; }
+.wscroll { overflow-x: auto; margin: 0 -4px; }
 .s { color: var(--muted); font-size: 13px; }
 
 /* Formularfelder (16px verhindert Zoomen auf dem iPhone) */
@@ -3596,6 +3602,9 @@ class MoreView {
       } }, 'Pausen in gespeicherten Tagen erkennen'),
       impInput);
 
+    // --- Tabelle aller vergangenen Arbeitszeiten ---
+    const tableCard = this.buildWorkTableCard();
+
     // --- Info & Löschen ---
     const infoCard = h('div', { class: 'card' },
       infoHead('Info', 'Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ tippen, dann startet die App wie eine normale App.'),
@@ -3604,7 +3613,7 @@ class MoreView {
 
     // Gesperrt: nur Bereiche, die den heutigen Tag betreffen
     const open = this.app.vault.unlocked;
-    const cards = [this.buildSecurityCard(), this.buildEnvCard(), this.buildInboxCard(), ...(open ? [sollCard, exportCard, importCard, backupCard, infoCard] : [])];
+    const cards = [this.buildSecurityCard(), this.buildEnvCard(), this.buildInboxCard(), ...(open ? [sollCard, tableCard, exportCard, importCard, backupCard, infoCard] : [])];
     mount(container, h('h1', {}, 'Mehr'), cards.map(c => this.foldCard(c)));
   }
 
@@ -3617,6 +3626,42 @@ class MoreView {
     return h('details', { class: 'card ddcard', open: openSet.has(title),
       ontoggle: e => { if (e.target.open) openSet.add(title); else openSet.delete(title); } },
       h('summary', {}, title), [...card.childNodes]);
+  }
+
+  /**
+   * Tabelle aller vergangenen Arbeitstage (neueste zuerst): Datum, Beginn (erster Block), Ende (letzter Block),
+   * Pause und Gesamtdauer (netto = Blockzeiten minus Pause). Läuft ein Block noch, steht beim Ende „…“.
+   */
+  buildWorkTableCard() {
+    const store = this.app.store, today = DateUtil.today();
+    const rows = store.allKeys().filter(k => k < today).map(k => ({ k, w: store.getWork(k) }))
+      .filter(r => r.w && r.w.sessions.length).reverse();
+    const card = h('div', { class: 'card' }, h('h2', {}, 'Arbeitszeiten-Tabelle'));
+    if (!rows.length) {
+      card.append(h('div', { class: 'hint' }, 'Noch keine vergangenen Arbeitszeiten gespeichert.'));
+      return card;
+    }
+    const fmt = m => WorkTime.fmtDur(m);
+    let total = 0;
+    const body = rows.map(({ k, w }) => {
+      const first = w.sessions[0], last = w.sessions[w.sessions.length - 1];
+      const net = WorkService.net(w);
+      total += net;
+      const nextDay = last.e && WorkTime.dayOf(last.e) !== k ? '⁺¹' : '';
+      return h('tr', {},
+        h('td', {}, DateUtil.short(k).slice(0, 6) + k.slice(2, 4)),
+        h('td', {}, WorkTime.timeOf(first.s)),
+        h('td', {}, last.e ? WorkTime.timeOf(last.e) + nextDay : '…'),
+        h('td', {}, w.pause ? `${w.pause} min` : '–'),
+        h('td', {}, w.sessions.some(x => x.e) ? fmt(net) : '–'));
+    });
+    card.append(
+      h('div', { class: 'hint', style: 'margin-bottom:8px' }, `${rows.length} ${rows.length === 1 ? 'Tag' : 'Tage'}, neueste zuerst. Dauer = abzüglich Pause.`),
+      h('div', { class: 'wscroll' }, h('table', { class: 'wtable' },
+        h('thead', {}, h('tr', {}, ...['Datum', 'Beginn', 'Ende', 'Pause', 'Dauer'].map(t => h('th', {}, t)))),
+        h('tbody', {}, body),
+        h('tfoot', {}, h('tr', {}, h('td', { colspan: '4' }, 'Gesamt'), h('td', {}, fmt(total)))))));
+    return card;
   }
 
   /** Einstellungen für Soll-Wochenarbeitszeit, Arbeitstage und Nettomonatsgehalt */
