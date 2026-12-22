@@ -506,6 +506,7 @@ const WORK_DEBOUNCE_MS = 30 * 1000;
 const PENDING_ENDS_KEY = 'tagebuch.pendingEnds';
 /** Ein Beginn ohne Ende gilt nach so vielen Stunden als vergessen (Nachtschichten bleiben möglich) */
 const WORK_MAX_OPEN_HOURS = 16;
+const WORK_ASK_END_AFTER_HOURS = 10;   // Läuft ein Block länger, fragt die App bei jedem Öffnen nach dem Ende
 const WORK_DEFAULT_PAUSE_MIN = 45;      // Standardpause an Arbeitstagen mit mehr als WORK_DEFAULT_PAUSE_AFTER_MIN
 const WORK_DEFAULT_PAUSE_AFTER_MIN = 360;
 const WORK_MERGE_MAX_GAP_MIN = 120;   // Lücke zwischen zwei Blöcken desselben Tages, die noch als Pause (z. B. Mittag) gilt
@@ -1605,6 +1606,11 @@ class WorkService {
       minutes += this.lastMerged.reduce((a, b) => a + b, 0);
     }
     return { days, minutes };
+  }
+
+  /** Offenen Block (Tag key, Nummer index) mit dem angegebenen Ende schließen */
+  closeOpen(key, index, endStamp) {
+    this._write(key, w => { if (w.sessions[index] && !w.sessions[index].e) w.sessions[index].e = endStamp; });
   }
 
   /** Umschalten: läuft ein Block, wird er beendet, sonst beginnt ein neuer */
@@ -4124,7 +4130,7 @@ class App {
     if (this.vault.exists()) { this.render(); this.recordEnv(); this.syncInbox(); }
     else this.lockScreen.show('setup');           // erstes Passwort festlegen
     this.toast(messages.join('\n'), 7000);
-    if (this.vault.exists()) this.resolvePendingEnds();
+    if (this.vault.exists()) { this.resolvePendingEnds(); setTimeout(() => this.resolveOpenBlocks(), 800); }
 
     // Pinch-Zoom und Doppeltipp-Zoom verhindern (Safari ignoriert user-scalable=no)
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
@@ -4139,6 +4145,7 @@ class App {
         const secs = (Date.now() - this.hiddenAt) / 1000;
         this.hiddenAt = null;
         this.syncInbox();
+        setTimeout(() => this.resolveOpenBlocks(), 800);   // zu lange laufender Block: nach dem Ende fragen
         if (this.vault.unlocked && this.lockDelay >= 0 && secs >= this.lockDelay) this.lockNow();
         else {
           // gesperrt und neuer Tag angebrochen: wieder auf "heute"
@@ -4165,7 +4172,7 @@ class App {
     window.scrollTo(0, 0);
     this.recordEnv(); // Standort & Wetter für heute speichern (läuft im Hintergrund der Seite)
     this.syncInbox(); // neue Stempel/Schnell-Einträge aus dem Briefkasten abholen
-    setTimeout(() => { this.mergeOldPauses(); this.resolveFreeDays(); }, 1200);   // Pausen in alten Tagen, Soll-Einrichtung, Nachfrage nach freien Tagen
+    setTimeout(() => { this.resolveOpenBlocks(); this.mergeOldPauses(); this.resolveFreeDays(); }, 1200);   // Pausen in alten Tagen, Soll-Einrichtung, Nachfrage nach freien Tagen
   }
 
   /** Sperren: speichern, vergangene Tage aus Speicher und Anzeige entfernen; der heutige Tag bleibt offen */
@@ -4319,6 +4326,55 @@ class App {
         if (this.tab === 'day') this.render();
       }
     } finally { this._askBusy = false; }
+  }
+
+  /**
+   * Läuft ein Arbeitsblock ohne Ende schon länger als WORK_ASK_END_AFTER_HOURS, wird bei jedem Öffnen der App
+   * (und nach dem Entsperren) das Ende abgefragt. „Läuft noch“ lässt ihn offen und fragt beim nächsten Öffnen erneut.
+   */
+  async resolveOpenBlocks() {
+    if (this._askBusy || !this.vault.exists()) return;
+    const now = WorkTime.stamp();
+    const open = this.work.findOpen();
+    if (!open || WorkTime.minutes(open.s.s, now) <= WORK_ASK_END_AFTER_HOURS * 60) return;
+    this._askBusy = true;
+    try {
+      const end = await this.askEndTime(open.s, now);
+      if (!end) return;
+      this.work.closeOpen(open.key, open.index, end);
+      await this.store.flush();
+      this.toast(`Arbeitsende ${WorkTime.timeOf(end)} gespeichert · ${WorkTime.fmtDur(WorkTime.minutes(open.s.s, end))} h`);
+      this.render();
+    } finally { this._askBusy = false; }
+    setTimeout(() => this.resolveOpenBlocks(), 300);       // weitere offene Blöcke (falls vorhanden)
+  }
+
+  /** Abfrage "Wann war Feierabend?" (liefert einen Zeitstempel oder null bei „Läuft noch“) */
+  askEndTime(session, nowStamp) {
+    return new Promise(resolve => {
+      const startDay = WorkTime.dayOf(session.s);
+      const hours = Math.floor(WorkTime.minutes(session.s, nowStamp) / 60);
+      const date = h('input', { type: 'date', value: startDay, min: startDay, max: WorkTime.dayOf(nowStamp), 'aria-label': 'Datum des Arbeitsendes' });
+      const time = h('input', { type: 'time', value: '', 'aria-label': 'Arbeitsende' });
+      const err = h('div', { class: 'hint', style: 'color:var(--danger,#b3261e);margin-top:8px' });
+      const done = value => { overlay.remove(); resolve(value); };
+      const save = () => {
+        if (!time.value || !date.value) { err.textContent = 'Bitte Uhrzeit angeben.'; return; }
+        let stamp = `${date.value}T${time.value}`;
+        if (date.value === startDay && stamp <= session.s) stamp = `${DateUtil.addDays(startDay, 1)}T${time.value}`;   // Nachtschicht
+        if (stamp <= session.s || stamp > nowStamp) { err.textContent = 'Das Ende muss nach dem Beginn und darf nicht in der Zukunft liegen.'; return; }
+        done(stamp);
+      };
+      const overlay = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
+        h('div', { class: 'card modalcard' },
+          h('h2', {}, 'Arbeitsende fehlt'),
+          h('div', { style: 'margin-bottom:12px' },
+            `Der Arbeitsblock vom ${DateUtil.short(startDay)} seit ${WorkTime.timeOf(session.s)} Uhr${session.o ? ` (${WORK_PLACES[session.o]})` : ''} läuft schon über ${hours} Stunden. Wann war Feierabend?`),
+          date, time, err,
+          h('button', { class: 'btn block', type: 'button', style: 'margin-top:12px', onclick: save }, 'Speichern'),
+          h('button', { class: 'btn secondary block', type: 'button', onclick: () => done(null) }, 'Läuft noch / später fragen')));
+      document.body.append(overlay);
+    });
   }
 
   /** Abfrage "Wann hast du angefangen?" (liefert "HH:MM" oder null bei "Später") */
